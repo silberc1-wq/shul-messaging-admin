@@ -31,11 +31,7 @@ async function init() {
     <p class="muted" style="font-size:16px">Prayer times, event reminders, closures and emergency alerts, sent by ${esc(org.name)}'s office.</p>
 
     ${org.twilio_number ? `<div class="card" style="padding:18px 20px;margin:20px 0;background:#fffaf0;border-color:#efd9a8">
-      <b style="font-size:17px">Option 1: Text JOIN</b>
-      <a href="sms:${esc(org.twilio_number)}?body=JOIN" style="display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:wrap;margin:12px 0 4px;text-decoration:none">
-        <span style="font-size:44px;font-weight:800;letter-spacing:4px;color:#fff;background:var(--brand);border-radius:14px;padding:6px 22px;line-height:1.1">JOIN</span>
-        <span style="font-size:22px;font-weight:700;color:var(--ink)">to ${esc(num)}</span></a>
-      <p class="small muted" style="margin:0 0 6px;text-align:center">On your phone, tap above to open a text with JOIN already filled in.</p>
+      <b style="font-size:17px">Option 1: Text <span style="color:var(--brand)">JOIN</span> to <a href="sms:${esc(org.twilio_number)}?body=JOIN">${esc(num)}</a></b>
       <p class="small muted" style="margin:6px 0 0">You'll get a confirmation text. Msg frequency varies. Msg &amp; data rates may apply. Reply HELP for help, STOP to cancel.</p>
     </div>` : ''}
 
@@ -56,7 +52,7 @@ async function init() {
         <input type="checkbox" name="consent" style="margin-top:4px">
         <span id="consent-text">${esc(consentText(org.name))}</span></label>
       <p class="small muted">See our <a href="privacy.html">Privacy Policy</a> and <a href="terms.html">SMS Terms</a>. Mobile numbers are never shared or sold.</p>
-      <button class="btn gold" type="submit" style="width:100%">Sign me up</button>
+      <button class="btn gold" type="submit" style="width:100%">Join</button>
     </form>`;
 
   const fm = $('#f');
@@ -80,7 +76,7 @@ async function init() {
       p_code: code, p_name: f.name.value, p_phone: em ? null : f.phone.value, p_groups: groups, p_method: f.method.value, p_email: f.email.value.trim() || null,
       p_consent_text: $('#consent-text').textContent,
     });
-    if (err) { btn.disabled = false; btn.textContent = 'Sign me up'; return alertMsg(err.message); }
+    if (err) { btn.disabled = false; btn.textContent = 'Join'; return alertMsg(err.message); }
     $('#card').innerHTML = `<h1>${res === 'joined' ? "You're signed up! 🎉" : 'Thank you!'}</h1>
       <p style="font-size:16px">${res === 'joined'
         ? `You'll now receive ${esc(org.name)} announcements.`
