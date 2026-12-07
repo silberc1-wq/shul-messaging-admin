@@ -86,6 +86,12 @@ function openSignup(code) {
       <div class="grid2">
         <div class="field"><label id="orglab">Community / organization name *</label><input name="org_name" required maxlength="200"></div>
         <div class="field" data-only="COMMUNITY"><label>Legal name (as on IRS records)</label><input name="legal_name" maxlength="200"></div>
+      </div>
+      <div class="field"><label>Your signup link word *</label>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><span class="muted small">connect.nivolink.com/join.html?org=</span>
+          <input name="org_code" required maxlength="20" placeholder="e.g. BETHEL" style="flex:1;min-width:140px;text-transform:uppercase" autocomplete="off"></div>
+        <div class="hint" id="codehint">One short word, 3 to 20 letters or numbers. Your members use this link to sign themselves up.</div></div>
+      <div class="grid2">
         <div class="field" data-only="COMMUNITY"><label>Organization type</label><select name="entity_type">
           <option value="NON_PROFIT">Nonprofit (501c3, church/organization)</option><option value="PRIVATE_PROFIT">Private company</option>
           <option value="SOLE_PROPRIETOR">Sole proprietor (no EIN)</option><option value="GOVERNMENT">Government</option></select></div>
@@ -142,6 +148,34 @@ function openSignup(code) {
     $('#cntlab', form).textContent = t === 'FAMILY' ? 'About how many family members?' : 'About how many people will get messages?';
   };
   $('#acct', form).addEventListener('change', syncType); syncType();
+
+  // signup link word: suggest from the name, check it's free
+  const codeIn = form.org_code, codeHint = $('#codehint', form);
+  const codeHelp = codeHint.textContent;
+  let codeTouched = false, codeOk = false, codePending = false, codeTimer;
+  const cleanCode = v => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20);
+  const showCode = (msg, ok) => { codeHint.textContent = msg; codeHint.style.color = ok === true ? 'var(--ok, #157f3b)' : ok === false ? 'var(--bad, #b42318)' : ''; };
+  const checkCode = () => {
+    clearTimeout(codeTimer); codeOk = false;
+    const c = cleanCode(codeIn.value);
+    if (codeIn.value !== c) codeIn.value = c;
+    if (!c) return showCode(codeHelp);
+    if (c.length < 3) return showCode('Use at least 3 letters or numbers.', false);
+    showCode('Checking…'); codePending = true;
+    codeTimer = setTimeout(async () => {
+      const { data, error } = await sb.rpc('public_code_available', { p_code: c });
+      if (cleanCode(codeIn.value) !== c) return;
+      codePending = false;
+      codeOk = !error && data === true;
+      showCode(codeOk ? `✓ Available: connect.nivolink.com/join.html?org=${c}` : 'That word is already taken. Please choose another.', codeOk);
+    }, 350);
+  };
+  codeIn.addEventListener('input', () => { codeTouched = true; checkCode(); });
+  form.org_name.addEventListener('input', () => {
+    if (codeTouched) return;
+    codeIn.value = cleanCode(form.org_name.value.replace(/^(congregation|cong\.?|the)\s+/i, '')).slice(0, 12);
+    checkCode();
+  });
   back.addEventListener('click', e => { if (e.target === back || e.target.closest('[data-close]')) back.remove(); });
   form.addEventListener('submit', async e => {
     e.preventDefault();
@@ -149,10 +183,14 @@ function openSignup(code) {
     if (!f.org_name || !f.rep_first_name || !f.rep_last_name || !f.email || !f.phone) return toast('Please fill in the required fields (*).', true);
     if (f.account_type === 'FAMILY') { f.entity_type = 'SOLE_PROPRIETOR'; ['legal_name', 'ein', 'website', 'rep_title'].forEach(k => delete f[k]); f.opt_in_method = 'Family members are added by the account owner with their permission.'; }
     if (!form.agree.checked) return toast('Please confirm member consent.', true);
+    f.org_code = cleanCode(f.org_code);
+    if (!f.org_code || f.org_code.length < 3) return toast('Please choose your signup link word (3 to 20 letters or numbers).', true);
+    if (codePending) return toast('Still checking your signup link word. Please try again in a second.', true);
+    if (!codeOk) return toast('That signup link word is taken. Please choose another.', true);
     const btn = $('button[type=submit]', form); btn.disabled = true; btn.textContent = 'Saving…';
     const compliance = {};
     ['legal_name', 'entity_type', 'ein', 'website', 'street', 'city', 'state', 'zip', 'rep_first_name', 'rep_last_name', 'rep_title', 'opt_in_method',
-     'account_type', 'phone2', 'est_texts', 'est_calls', 'est_emails', 'heard_about']
+     'account_type', 'phone2', 'est_texts', 'est_calls', 'est_emails', 'heard_about', 'org_code']
       .forEach(k => { if (f[k]) compliance[k] = f[k]; });
     compliance.rep_email = f.email; if (f.phone) compliance.rep_phone = f.phone;
     const { data: id, error } = await sb.rpc('public_signup', {

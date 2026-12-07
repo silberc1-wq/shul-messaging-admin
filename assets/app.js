@@ -373,10 +373,10 @@ const VIEWS = {
     afterSave: () => loadOrgs() },
 
   p_signups: { title: 'New Signups', icon: '✨', table: 'signups', scope: 'platform', order: ['created_at', false], soft: true, platform: true, noAdd: true,
-    desc: 'People who signed up on the pricing page. Approve to create their organization and admin login.',
+    desc: 'People who signed up on the pricing page. Paid signups get their organization and admin login automatically; use Assign number to give them their phone number. Unpaid ones: Approve creates the organization.',
     cols: [
       { f: 'created_at', label: 'When', type: 'datetime', edit: false }, { f: 'account_type', label: 'Type', type: 'select', opts: ['COMMUNITY', 'FAMILY'] },
-      { f: 'org_name', label: 'Name' }, { f: 'contact_name', label: 'Contact' },
+      { f: 'org_name', label: 'Name' }, { f: 'org_code', label: 'Link word', edit: false }, { f: 'contact_name', label: 'Contact' },
       { f: 'email', label: 'Email', type: 'email' }, { f: 'phone', label: 'Phone', type: 'phone' }, { f: 'phone2', label: 'Phone 2', type: 'phone', table: false },
       { f: 'est_texts', label: 'Texts / month', type: 'number' }, { f: 'est_calls', label: 'Calls / month', type: 'number' }, { f: 'est_emails', label: 'Emails / month', type: 'number' },
       { f: 'plan_id', label: 'Plan', edit: false, render: v => esc(S.plans.find(p => p.id === v)?.name || '') },
@@ -385,7 +385,7 @@ const VIEWS = {
       { f: 'notes', label: 'Notes', type: 'longtext', table: false },
     ],
     rowActions: r => [{ label: 'Details', run: () => signupDetails(r) },
-      ...(r.status !== 'APPROVED' && r.status !== 'REJECTED' ? [{ label: 'Approve', run: () => approveSignup(r) },
+      ...(r.status !== 'APPROVED' && r.status !== 'REJECTED' ? [{ label: r.org_id ? 'Assign number' : 'Approve', run: () => approveSignup(r) },
         { label: 'Reject', danger: true, run: async () => check(await sb.from('signups').update({ status: 'REJECTED' }).eq('id', r.id), 'Rejected') }] : [])] },
 
   p_plans: { title: 'Plans & Pricing', icon: '🏷️', table: 'plans', scope: 'platform', order: ['sort_order', true], soft: true, platform: true,
@@ -955,6 +955,7 @@ async function overviewPage() {
 
   // only the things that really need a person's attention
   const notes = [];
+  if (!orgNumber(o)) notes.push(`<span>⏳ Your account is still being set up: we're getting your phone number ready (usually within one business day). You can add people, groups and settings now. Sending starts as soon as your number is ready.</span>`);
   if (rep.count) notes.push(`<a href="#replies">💬 ${num(rep.count)} new ${rep.count === 1 ? 'reply' : 'replies'} from members</a>`);
   if (sreq.count) notes.push(`<a href="#signup_requests">🙋 ${num(sreq.count)} ${sreq.count === 1 ? 'person wants' : 'people want'} to join</a>`);
   if (o.test_mode) notes.push(`<a href="#settings">🧪 Test mode is on: only test contacts get messages</a>`);
@@ -2017,6 +2018,7 @@ async function sendPage() {
       <p class="muted">Ask an owner to turn on <b>Can send from website</b> for you on the Website Admins page.</p></div>`; return;
   }
   main.innerHTML = head('Send Message', 'Send an announcement now, or schedule it for later. Texts, calls and emails go out within seconds.') + `
+  ${orgNumber(o) ? '' : `<div class="card panel" style="margin-bottom:16px;background:var(--warn-soft);color:var(--warn)">⏳ Your phone number is still being set up, so messages can't go out yet. You can write and preview messages and save drafts. Sending starts as soon as your number is ready (usually within one business day).</div>`}
   <div class="two">
     <form class="card panel" id="sendf" novalidate>
       <div class="grid2">
@@ -2517,6 +2519,12 @@ function signupDetails(r) {
   return 'keep';
 }
 function approveSignup(r) {
+  if (r.org_id) return new Promise(res => modal(`Assign a number: ${r.org_name}`, `<p>This customer paid and their account was created automatically. They can already sign in as <b>${esc(r.email)}</b>.
+    Add their phone number to let them start sending.</p>
+    <div class="field"><label>Twilio phone number for this organization *</label><input name="num" type="tel" placeholder="(845) 555-1234" required>
+    <div class="hint">Buy it in Twilio first, point its call and text webhooks to n8n, add the 911 address, then paste it here.</div></div>`,
+    { saveText: 'Assign number', onSave: async f => { const n = f.num.value.trim(); if (!n) { toast('Enter the Twilio number', true); return false; }
+      check(await sb.rpc('approve_org_signup', { p_signup_id: r.id, p_twilio_number: n }), 'Number assigned 🎉'); await loadOrgs(); res(); } }));
   return new Promise(res => modal(`Approve ${r.org_name}`, `<p>This creates the organization, gives <b>${esc(r.email)}</b> an owner login, adds default groups and a setup checklist.</p>
     <div class="field"><label>Twilio phone number for this organization *</label><input name="num" type="tel" placeholder="(845) 555-1234" required>
     <div class="hint">Buy it in Twilio first, then paste it here.</div></div>${r.paid_at ? '<p class="pill ok">Paid</p>' : '<p class="pill warn">Not paid yet: the organization will start as AWAITING PAYMENT</p>'}`,

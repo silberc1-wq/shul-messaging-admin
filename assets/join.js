@@ -28,12 +28,12 @@ async function init() {
     <h1 style="margin-top:12px">Get ${esc(org.name)} announcements</h1>
     <p class="muted" style="font-size:16px">Prayer times, event reminders, closures and emergency alerts, sent by ${esc(org.name)}'s office.</p>
 
-    <div class="card" style="padding:18px 20px;margin:20px 0;background:#fffaf0;border-color:#efd9a8">
+    ${org.twilio_number ? `<div class="card" style="padding:18px 20px;margin:20px 0;background:#fffaf0;border-color:#efd9a8">
       <b style="font-size:17px">Option 1: Text <span style="color:var(--brand)">JOIN</span> to <a href="sms:${esc(org.twilio_number)}?body=JOIN">${esc(num)}</a></b>
       <p class="small muted" style="margin:6px 0 0">You'll get a confirmation text. Msg frequency varies. Msg &amp; data rates may apply. Reply HELP for help, STOP to cancel.</p>
-    </div>
+    </div>` : ''}
 
-    <h3 style="margin-bottom:12px">Option 2: Sign up here</h3>
+    <h3 style="margin-bottom:12px">${org.twilio_number ? 'Option 2: Sign up here' : 'Sign up here'}</h3>
     <form id="f" novalidate>
       <div class="grid2">
         <div class="field"><label>Name</label><input name="name" maxlength="120" autocomplete="name"></div>
