@@ -227,9 +227,10 @@ const VIEWS = {
       { f: 'number', label: '#', type: 'number', hint: 'Short number for texting (TEXT 2 …) and the phone keypad. Leave blank to get the next free number.' },
       { f: 'code', label: 'Code', req: true, hint: 'One word, e.g. WOMEN, BOARD, YOUTH' }, { f: 'name', label: 'Name' },
       { f: 'description', label: 'Description', type: 'longtext' }, { f: 'active', label: 'Active', type: 'bool' },
+      { f: 'show_on_signup', label: 'On signup page', type: 'bool', hint: 'Members can pick this list on the public signup page. Turn off for private lists like Board; you can still add people to it here.' },
       { f: 'default_send_type', label: 'Default send', type: 'select', opts: ['SEND', 'TEXT', 'CALL'] },
       { f: 'members', label: 'Members', edit: false, render: (v, r) => num(r._members) },
-    ], defaults: { active: true, default_send_type: 'SEND' },
+    ], defaults: { active: true, show_on_signup: true, default_send_type: 'SEND' },
     after: async rows => { const { data } = await sb.from('contacts').select('groups').eq('org_id', S.org.id).eq('active', true).is('deleted_at', null);
       rows.forEach(r => r._members = r.code === 'ALL' ? (data || []).length : (data || []).filter(c => (c.groups || []).includes(r.code)).length); } },
 
