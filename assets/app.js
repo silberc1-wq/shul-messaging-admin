@@ -1055,6 +1055,7 @@ const SETTINGS_COLS = [
   { f: 'forward_replies_phone', label: 'Forward replies & voicemails to phone', type: 'phone', hint: 'Gets a text for every member reply, voicemail and signup request.' },
   { f: 'forward_replies_extra', label: 'Also forward to these phones', hint: 'Optional. Separate several numbers with commas, e.g. 845-555-1234, 718-555-9876' },
   { f: 'forward_replies_email', label: 'Also forward to email', hint: 'Optional. Several addresses can be separated with commas.' },
+  { f: 'voice_name', label: 'Name said on phone calls', hint: 'How the phone line says your name, e.g. "Thank you for calling Zvil." Spell it the way it sounds. Leave empty to use the organization name.' },
   { f: 'office_phone', label: 'Office phone (callers press 1)', type: 'phone', hint: 'When someone calls your number, "press 1" connects them here. Leave empty to use the forwarding phone above.' },
   { f: 'allow_callback_voicemail', label: 'Callers can leave a voicemail (press 2)', type: 'bool' },
   { f: 'allow_phone_signup', label: 'Callers can sign up by phone (press 4)', type: 'bool', hint: 'They are added to get announcements by phone call.' },
