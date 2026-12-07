@@ -1070,6 +1070,7 @@ const SETTINGS_COLS = [
   { f: 'phone_voting', label: 'Call-only members can vote on polls by keypad', type: 'bool', hint: 'When you send a poll, members set to phone calls get a call and press 1, 2, 3… to vote. Each call uses 1 credit.' },
   { f: 'detect_voicemail', label: 'Leave the whole message on voicemail', type: 'bool', hint: 'Waits for the voicemail beep, so the full message is saved on the member\'s voicemail, and the delivery report shows "Answered" vs "Voicemail". People who pick up hear it 2 to 3 seconds later. Costs about ¾ cent extra per call.' },
   { f: 'retry_calls', label: 'Call again if there\'s no answer', type: 'bool', hint: 'Members who didn\'t pick up or were busy get one more call about 15 minutes later (never during quiet hours, unless it\'s an emergency).' },
+  { f: 'signup_default_groups', label: 'New signups go into', type: 'groups', hint: 'Everyone who joins (signup page, texting JOIN, or by phone) is put into these groups, plus any list they pick. People you add yourself or import are not affected. Leave all unchecked to turn off.' },
   { f: 'allow_auto_signup', label: 'Add new signups automatically', type: 'bool', hint: 'Applies to text JOIN and phone signups. If off, they appear in Signup Requests for approval.' },
   { f: 'contact_person', label: 'Main contact person' }, { f: 'contact_phone', label: 'Main contact phone', type: 'phone' }, { f: 'contact_email', label: 'Main contact email', type: 'email' },
 ];
