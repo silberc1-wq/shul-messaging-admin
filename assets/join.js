@@ -23,7 +23,9 @@ async function init() {
   }
   document.title = `Join ${org.name} announcements`;
   const num = fmtPhone(org.twilio_number);
+  const logo = /^https:\/\//.test(org.logo_url || '') ? org.logo_url : '';
   $('#card').innerHTML = `
+    ${logo ? `<div style="text-align:center;margin:0 0 16px"><img src="${esc(logo)}" alt="${esc(org.name)}" style="max-height:140px;max-width:70%;object-fit:contain"></div>` : ''}
     <span class="pill gold">Announcements by text or phone call</span>
     <h1 style="margin-top:12px">Get ${esc(org.name)} announcements</h1>
     <p class="muted" style="font-size:16px">Prayer times, event reminders, closures and emergency alerts, sent by ${esc(org.name)}'s office.</p>
