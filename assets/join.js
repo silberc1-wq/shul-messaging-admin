@@ -29,7 +29,11 @@ async function init() {
     <p class="muted" style="font-size:16px">Prayer times, event reminders, closures and emergency alerts, sent by ${esc(org.name)}'s office.</p>
 
     ${org.twilio_number ? `<div class="card" style="padding:18px 20px;margin:20px 0;background:#fffaf0;border-color:#efd9a8">
-      <b style="font-size:17px">Option 1: Text <span style="color:var(--brand)">JOIN</span> to <a href="sms:${esc(org.twilio_number)}?body=JOIN">${esc(num)}</a></b>
+      <b style="font-size:17px">Option 1: Text JOIN</b>
+      <a href="sms:${esc(org.twilio_number)}?body=JOIN" style="display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:wrap;margin:12px 0 4px;text-decoration:none">
+        <span style="font-size:44px;font-weight:800;letter-spacing:4px;color:#fff;background:var(--brand);border-radius:14px;padding:6px 22px;line-height:1.1">JOIN</span>
+        <span style="font-size:22px;font-weight:700;color:var(--ink)">to ${esc(num)}</span></a>
+      <p class="small muted" style="margin:0 0 6px;text-align:center">On your phone, tap above to open a text with JOIN already filled in.</p>
       <p class="small muted" style="margin:6px 0 0">You'll get a confirmation text. Msg frequency varies. Msg &amp; data rates may apply. Reply HELP for help, STOP to cancel.</p>
     </div>` : ''}
 
