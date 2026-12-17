@@ -1391,7 +1391,7 @@ async function onetimePage() {
         <div class="field"><label>How</label><select name="mode"><option value="TEXT">Text</option><option value="CALL" selected>Phone call (read aloud)</option><option value="BOTH">Text and phone call</option><option value="VOICE">Voice recording (call)</option></select></div>
       </div>
       <div class="grid2">
-        <div class="field"><label>Caller ID people see</label><select name="cid"><option value="">The number it's sent from</option>${(cids || []).map(c => `<option value="${esc(c.phone)}">${esc(c.label)} · ${esc(fmtPhone(c.phone))}</option>`).join('')}</select>
+        <div class="field"><label>Caller ID people see</label><select name="cid"><option value="">The number it's sent from</option>${(cids || []).filter(c => !c.archived).map(c => `<option value="${esc(c.phone)}">${esc(c.label)} · ${esc(fmtPhone(c.phone))}</option>`).join('')}</select>
           <div class="hint">Calls only. With the store's own number, people who call back reach the store, so the call-back message doesn't play. <a href="#" id="otcids">Manage caller IDs</a></div></div>
         <div class="field"><label>Voice</label><select name="voice"><option value="">The account's voice</option>${OT_VOICES.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select>
           <div class="hint">For read-aloud calls. Try them with "Listen" or "Call me" below.</div></div>
@@ -1469,14 +1469,17 @@ async function onetimePage() {
         toast('Saved'); onetimePage(); } }); });
   $('#otcids').addEventListener('click', e => { e.preventDefault();
     modal('Caller IDs', `<p class="small" style="margin-top:0">A caller ID is a phone number calls can show instead of the number they're sent from, for example the store's own number. <b>First verify it in Twilio</b>: Phone Numbers → Manage → <a href="https://console.twilio.com/us1/develop/phone-numbers/manage/verified" target="_blank" rel="noopener">Verified Caller IDs</a> → Add. Twilio calls that number with a code. Then add it here.</p>
-      ${(cids || []).length ? `<div class="small" style="margin-bottom:10px">${cids.map(c => `<div style="display:flex;justify-content:space-between;align-items:center;padding:4px 0;border-top:1px solid var(--line)"><span>${esc(c.label)} · ${esc(fmtPhone(c.phone))}</span><button type="button" class="btn ghost sm" data-delcid="${c.id}">Remove</button></div>`).join('')}</div>` : ''}
+      ${(cids || []).filter(c => !c.archived).length ? `<div class="small" style="margin-bottom:10px">${cids.filter(c => !c.archived).map(c => `<div style="display:flex;justify-content:space-between;align-items:center;padding:4px 0;border-top:1px solid var(--line)"><span>${esc(c.label)} · ${esc(fmtPhone(c.phone))}</span><span style="display:flex;gap:6px"><button type="button" class="btn ghost sm" data-arccid="${c.id}" title="Hide it from the list. You can bring it back any time.">📦 Archive</button><button type="button" class="btn ghost sm" data-delcid="${c.id}">Remove</button></span></div>`).join('')}</div>` : ''}
+      ${(cids || []).some(c => c.archived) ? `<details class="small" style="margin-bottom:10px"><summary>Archived (${cids.filter(c => c.archived).length})</summary>${cids.filter(c => c.archived).map(c => `<div style="display:flex;justify-content:space-between;align-items:center;padding:4px 0;border-top:1px solid var(--line)"><span class="muted">${esc(c.label)} · ${esc(fmtPhone(c.phone))}</span><button type="button" class="btn ghost sm" data-unarccid="${c.id}">↩ Bring back</button></div>`).join('')}</details>` : ''}
       <div class="grid2"><div class="field"><label>Name</label><input name="cl" placeholder="All Fresh Supermarket"></div><div class="field"><label>Phone</label><input name="cp" type="tel" placeholder="845-578-1700"></div></div>`,
       { saveText: 'Add', onSave: async m => {
         const ph = m.cp.value.replace(/\D/g, ''); const e164 = ph.length === 10 ? '+1' + ph : ph.length === 11 && ph[0] === '1' ? '+' + ph : '';
         if (!m.cl.value.trim() || !e164) { toast('Type a name and a US phone number', true); return false; }
         const r = await sb.from('onetime_caller_ids').insert({ label: m.cl.value.trim(), phone: e164 }); if (r.error) { toast(friendlyError(r.error), true); return false; }
         toast('Added. Make sure it is verified in Twilio, or calls from it will fail.'); onetimePage(); } });
-    $$('[data-delcid]').forEach(b => b.addEventListener('click', async () => { await sb.from('onetime_caller_ids').delete().eq('id', b.dataset.delcid); toast('Removed'); onetimePage(); })); });
+    $$('[data-delcid]').forEach(b => b.addEventListener('click', async () => { if (!(await confirmBox('Remove this caller ID?', 'To keep it for later instead, use Archive.', 'Remove'))) return; await sb.from('onetime_caller_ids').delete().eq('id', b.dataset.delcid); toast('Removed'); onetimePage(); }));
+    $$('[data-arccid]').forEach(b => b.addEventListener('click', async () => { await sb.from('onetime_caller_ids').update({ archived: true }).eq('id', b.dataset.arccid); toast('Archived. Open Manage caller IDs → Archived to bring it back.'); onetimePage(); }));
+    $$('[data-unarccid]').forEach(b => b.addEventListener('click', async () => { await sb.from('onetime_caller_ids').update({ archived: false }).eq('id', b.dataset.unarccid); toast('Back in the list'); onetimePage(); })); });
   const spoken = () => (f.msg.value.toLowerCase().includes(f.client.value.trim().toLowerCase()) && f.client.value.trim() ? '' : `This is a message from ${f.client.value.trim() || 'the client'}. `) + f.msg.value;
   // Listen here: press again to stop. The computer's voice is matched to the chosen voice as closely as this browser allows
   let otAudio = null;
