@@ -1411,7 +1411,7 @@ async function onetimePage() {
       <div class="field hidden" id="otvoice"><label>Recording</label><input type="file" id="otaudio" accept="audio/*"> <span class="small muted">or link:</span> <input name="audio" placeholder="https://…" style="min-width:260px"></div>
       <div class="card" style="padding:10px 14px;margin-bottom:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><b class="small">🔊 Before sending:</b>
         <button type="button" class="btn ghost sm" id="otlisten">▶ Listen here</button><button type="button" class="btn ghost sm" id="otcallme">📞 Call me to hear it</button>
-        <span class="small muted">"Listen here" uses your computer's voice. "Call me" calls your phone with exactly what they will hear, and you can try pressing 1 and 9.</span></div>
+        <span class="small muted">"Listen here" plays it on this computer in the closest voice the computer has (press it again to stop). "Call me" calls your phone in the exact voice you picked, and you can try pressing 1 and 9.</span></div>
       <div class="grid2">
         <div class="field"><label>Price per text ($)</label><input name="rt" type="number" step="0.01" min="0" value="${rate('onetime_rate_text')}"></div>
         <div class="field"><label>Price per call ($)</label><input name="rc" type="number" step="0.01" min="0" value="${rate('onetime_rate_call')}"></div>
@@ -1478,11 +1478,35 @@ async function onetimePage() {
         toast('Added. Make sure it is verified in Twilio, or calls from it will fail.'); onetimePage(); } });
     $$('[data-delcid]').forEach(b => b.addEventListener('click', async () => { await sb.from('onetime_caller_ids').delete().eq('id', b.dataset.delcid); toast('Removed'); onetimePage(); })); });
   const spoken = () => (f.msg.value.toLowerCase().includes(f.client.value.trim().toLowerCase()) && f.client.value.trim() ? '' : `This is a message from ${f.client.value.trim() || 'the client'}. `) + f.msg.value;
-  $('#otlisten').addEventListener('click', () => {
-    if (f.mode.value === 'VOICE') { const u = f.audio.value.trim(); if (!u) return toast('Add the recording first.', true); new Audio(u).play().catch(() => toast('Could not play that recording.', true)); return; }
+  // Listen here: press again to stop. The computer's voice is matched to the chosen voice as closely as this browser allows
+  let otAudio = null;
+  const lbtn = $('#otlisten');
+  const stopListen = () => { try { speechSynthesis.cancel(); } catch {} if (otAudio) { otAudio.pause(); otAudio = null; } lbtn.textContent = '▶ Listen here'; };
+  const pickVoice = () => {
+    const vs = (window.speechSynthesis?.getVoices() || []).filter(v => /^en/i.test(v.lang)); if (!vs.length) return null;
+    const sel = f.voice.value || '', label = (OT_VOICES.find(x => x[0] === sel) || [])[1] || '';
+    const woman = /woman/i.test(label), brit = /British/i.test(label);
+    const female = /female|zira|samantha|susan|hazel|libby|sonia|aria|jenny|michelle|karen|serena|victoria|google us english$/i, male = /male|david|mark|daniel|guy|george|ryan|christopher|eric|james|matthew|alex|fred|google uk english male/i;
+    const want = vs.filter(v => (brit ? /GB/i.test(v.lang) : /US/i.test(v.lang)));
+    const pool = want.length ? want : vs;
+    return pool.find(v => (woman ? female : male).test(v.name) && !(woman ? male : female).test(v.name) && /natural|online|neural|google/i.test(v.name))
+        || pool.find(v => (woman ? female : male).test(v.name) && !(woman ? male : female).test(v.name)) || pool[0];
+  };
+  lbtn.addEventListener('click', () => {
+    if (lbtn.textContent.includes('Stop')) return stopListen();
+    if (f.mode.value === 'VOICE') {
+      const u = f.audio.value.trim(); if (!u) return toast('Add the recording first.', true);
+      otAudio = new Audio(u); otAudio.onended = stopListen; otAudio.play().then(() => { lbtn.textContent = '■ Stop'; }).catch(() => toast('Could not play that recording.', true)); return;
+    }
     if (!f.msg.value.trim()) return toast('Type the message first.', true);
-    speakParts([{ text: spoken() + ' To hear this message again, press 1.', lang: 'en' }]);
+    if (!('speechSynthesis' in window)) return toast('This browser can\'t play a preview. Use "Call me" instead.', true);
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(spoken() + ' To hear this message again, press 1.');
+    const v = pickVoice(); if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'en-US';
+    u.rate = 0.95; u.onend = stopListen; u.onerror = stopListen;
+    speechSynthesis.speak(u); lbtn.textContent = '■ Stop';
   });
+  f.voice.addEventListener('change', () => { if (lbtn.textContent.includes('Stop')) stopListen(); });
   $('#otcallme').addEventListener('click', () => {
     let saved = ''; try { saved = localStorage.getItem('cc_testphone') || ''; } catch {}
     modal('Call me to hear it', `<p style="margin-top:0">We'll call this phone from ${esc(f.org.selectedOptions[0]?.text || '')} with exactly what the people on the list will hear. Nothing is sent to the list.</p>
