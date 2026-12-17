@@ -135,8 +135,8 @@ function input(col, v) {
     case 'email': return `<input type="email" ${name} value="${esc(v)}" ${req}>`;
     case 'select': case 'status': {
       const opts = typeof col.opts === 'function' ? col.opts() : (col.opts || []);
-      const list = v && !opts.includes(v) ? [v, ...opts] : opts;
-      return `<select ${name}>${col.req ? '' : '<option value=""></option>'}${list.map(o => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
+      const list = v && !opts.some(o => (Array.isArray(o) ? o[0] : o) === v) ? [v, ...opts] : opts;
+      return `<select ${name}>${col.req ? '' : '<option value=""></option>'}${list.map(o => Array.isArray(o) ? `<option value="${esc(o[0])}" ${o[0] === v ? 'selected' : ''}>${esc(o[1])}</option>` : `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
     }
     case 'groups': {
       const codes = S.groups.filter(g => g.active).map(g => g.code);
@@ -1069,7 +1069,8 @@ const SETTINGS_COLS = [
   { f: 'pin_code', label: 'PIN-protected announcements (press 8)', pattern: /^\d{3,8}$/, patternMsg: 'The PIN must be 3 to 8 digits', hint: 'Optional. Callers press 8 and enter this PIN to hear the latest message sent to the group below. Leave empty to turn off.' },
   { f: 'pin_group', label: 'PIN plays messages sent to group', type: 'select', opts: () => S.groups.filter(g => g.active && g.code !== 'ALL').map(g => g.code), hint: 'Messages to this group are only played to callers who enter the PIN (and to members of the group).' },
   { f: 'phone_voting', label: 'Call-only members can vote on polls by keypad', type: 'bool', hint: 'When you send a poll, members set to phone calls get a call and press 1, 2, 3… to vote. Each call uses 1 credit.' },
-  { f: 'detect_voicemail', label: 'Leave the whole message on voicemail', type: 'bool', hint: 'Waits for the voicemail beep, so the full message is saved on the member\'s voicemail, and the delivery report shows "Answered" vs "Voicemail". People who pick up hear it 2 to 3 seconds later. Costs about ¾ cent extra per call.' },
+  { f: 'voicemail_mode', label: 'When a call reaches voicemail', type: 'select', req: true, opts: [['off', 'Off: start right away (voicemail may miss the beginning)'], ['restart', 'Start right away, then start over after the beep'], ['wait', 'Wait for the beep before starting (2 to 3 seconds slower for everyone)']],
+    hint: '"Start over after the beep": people who pick up hear the message right away; if it was voicemail, the message starts again after the beep, so the whole message is saved. Both voicemail options cost about ¾ cent extra per call.' },
   { f: 'retry_calls', label: 'Call again if there\'s no answer', type: 'bool', hint: 'Members who didn\'t pick up or were busy get one more call about 15 minutes later (never during quiet hours, unless it\'s an emergency).' },
   { f: 'signup_default_groups', label: 'New signups go into', type: 'groups', hint: 'Everyone who joins (signup page, texting JOIN, or by phone) is put into these groups, plus any list they pick. People you add yourself or import are not affected. Leave all unchecked to turn off.' },
   { f: 'allow_auto_signup', label: 'Add new signups automatically', type: 'bool', hint: 'Applies to text JOIN and phone signups. If off, they appear in Signup Requests for approval.' },
@@ -1383,7 +1384,7 @@ async function onetimePage() {
         <div class="field"><label>Client (who it's for)</label><input name="client" required placeholder="e.g. Cohen family, Bais Yaakov dinner"><div class="hint">Texts start with "<b>this name</b>:", and calls say it's from this name.</div></div>
         <div class="field"><label>Client phone or email</label><input name="contact" placeholder="For the bill"><div class="hint">If it's an email address, they get an email when the send is done, with the message, how many were reached and the charge.</div></div>
         <div class="field"><label>Send from the number of</label><select name="org">${(orgs || []).filter(o => !o.is_demo).map(o => `<option value="${o.id}" ${o.id === otDefaultOrg ? 'selected' : ''}>${esc(o.name)} · ${esc(fmtPhone(o.twilio_number))}</option>`).join('')}</select><div class="hint">Replies to the texts arrive at that organization.</div></div>
-        <div class="field"><label>How</label><select name="mode"><option value="TEXT">Text</option><option value="CALL">Phone call (read aloud)</option><option value="BOTH">Text and phone call</option><option value="VOICE">Voice recording (call)</option></select></div>
+        <div class="field"><label>How</label><select name="mode"><option value="TEXT">Text</option><option value="CALL" selected>Phone call (read aloud)</option><option value="BOTH">Text and phone call</option><option value="VOICE">Voice recording (call)</option></select></div>
       </div>
       <div class="grid2">
         <div class="field"><label>Caller ID people see</label><select name="cid"><option value="">The number it's sent from</option>${(cids || []).map(c => `<option value="${esc(c.phone)}">${esc(c.label)} · ${esc(fmtPhone(c.phone))}</option>`).join('')}</select>
@@ -1815,7 +1816,7 @@ async function deliveryReport(h) {
       ${x.emailed ? stat(x.emailed, 'emails sent', 'ok') : ''}
       ${stat(x.replies, 'replied')}
     </div>
-    <p class="small muted" style="margin:10px 0">Texts can show <b>delivered</b> to the phone. Phones don't report whether a text was opened.${callsTotal && !S.org.detect_voicemail ? ' Calls picked up by voicemail count as answered. To tell them apart, turn on answering machine detection in Settings.' : ''}</p>
+    <p class="small muted" style="margin:10px 0">Texts can show <b>delivered</b> to the phone. Phones don't report whether a text was opened.${callsTotal && !['wait', 'restart'].includes(S.org.voicemail_mode) ? ' Calls picked up by voicemail count as answered. To tell them apart, turn on answering machine detection in Settings.' : ''}</p>
     <div class="toolbar" style="padding:0;margin:0 0 8px"><input type="search" id="repq" placeholder="Search name or number…">
       <select id="repf"><option value="">Everyone</option>${Object.entries(RESULT_LABEL).map(([k, [l]]) => `<option value="${k}">${l}</option>`).join('')}<option value="replied">Replied</option></select></div>
     <div class="table-wrap" style="max-height:50vh;overflow:auto"><table class="data"><thead><tr><th>Name</th><th>Phone / email</th><th>How</th><th>Result</th><th>Listened</th><th>Reply</th></tr></thead><tbody id="repbody"></tbody></table></div>`;

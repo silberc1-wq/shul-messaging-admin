@@ -69,7 +69,7 @@
         "nodeCredentialType": "supabaseApi",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ p_sig_base: $json.sigBase, p_sig: $json.sigHeader, p_call_sid: $json.body.CallSid, p_from: $json.body.From, p_to: $json.body.To, p_step: ($json.query || {}).s || '', p_digits: $json.body.Digits || null, p_recording_url: $json.body.RecordingUrl || null, p_recording_seconds: parseInt($json.body.RecordingDuration || '0', 10) || null, p_base_url: $('Config (voice)').first().json.voiceWebhookUrl, p_transcript: $json.body.TranscriptionText || null }) }}",
+        "jsonBody": "={{ JSON.stringify({ p_sig_base: $json.sigBase, p_sig: $json.sigHeader, p_call_sid: $json.body.CallSid, p_from: $json.body.From, p_to: $json.body.To, p_step: ($json.query || {}).s || '', p_digits: $json.body.Digits || null, p_recording_url: $json.body.RecordingUrl || null, p_recording_seconds: parseInt($json.body.RecordingDuration || '0', 10) || null, p_base_url: $('Config (voice)').first().json.voiceWebhookUrl, p_transcript: $json.body.TranscriptionText || null, p_answered_by: $json.body.AnsweredBy || null }) }}",
         "options": {}
       },
       "id": "c62e458d-4aba-4742-85b1-9b86218e8f5e",
