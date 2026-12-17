@@ -1423,7 +1423,7 @@ async function onetimePage() {
       <label style="display:flex;gap:8px;align-items:flex-start;margin-bottom:14px"><input type="checkbox" name="consent" style="margin-top:3px"> <span>The client confirms the people on this list agreed to get messages from them. <span class="muted small">(Required by phone carriers and calling rules.)</span></span></label>
       <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap"><button type="button" class="btn secondary" id="otsave">💾 Save</button><button type="submit" class="btn gold">Send now</button></div>
     </form>
-    <h3 style="margin:26px 0 10px">Past one-time sends</h3><div id="otjobs"></div>`;
+    <div style="display:flex;justify-content:space-between;align-items:center;margin:26px 0 10px"><h3 style="margin:0">Past one-time sends</h3><button type="button" class="btn ghost sm" id="otstops">🚫 Asked to stop</button></div><div id="otjobs"></div>`;
   const f = $('#otf');
   const syncMode = () => { const v = f.mode.value === 'VOICE'; $('#otvoice').classList.toggle('hidden', !v); $('#otmsgf').classList.toggle('hidden', v); calc(); };
   function calc() {
@@ -1456,6 +1456,18 @@ async function onetimePage() {
   });
   ['input', 'change'].forEach(ev => f.addEventListener(ev, e => { if (e.target === f.price) f.price.dataset.touched = '1'; else if (['msg', 'rt', 'rc', 'client', 'mode'].includes(e.target.name)) calc(); }));
   f.mode.addEventListener('change', syncMode);
+  // everyone who asked a client to stop (pressed 9 or texted STOP), across all one-time sends
+  $('#otstops').addEventListener('click', async () => {
+    const { data, error } = await sb.from('onetime_optouts').select('client_name,phone,method,created_at').order('created_at', { ascending: false }).limit(5000);
+    if (error) return toast(friendlyError(error), true);
+    const list = data || [];
+    const how = m => ({ 'PRESSED 9 ON CALL': 'Pressed 9 during the call', 'PRESSED 9 ON CALL-BACK': 'Pressed 9 when calling back', 'TEXTED STOP': 'Texted STOP', 'PHONE (pressed 2)': 'Pressed 2 when calling back' }[m] || m);
+    modal(`Asked to stop (${num(list.length)})`, `<p class="small" style="margin-top:0">These people are left out of that client's one-time sends automatically. You don't need to remove them from your lists.</p>
+      ${list.length ? `<div class="table-wrap" style="max-height:380px;overflow:auto"><table class="data"><thead><tr><th>When</th><th>Phone</th><th>Client</th><th>How</th></tr></thead><tbody>${list.map(r => `<tr><td class="nowrap small">${esc(fmtDT(r.created_at))}</td><td class="nowrap">${esc(fmtPhone(r.phone))}</td><td>${esc(r.client_name)}</td><td class="small">${esc(how(r.method))}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">Nobody has asked to stop yet.</div>'}`,
+      { saveText: '⬇️ Download (CSV)', onSave: () => {
+        const csv = [['When', 'Phone', 'Client', 'How'], ...list.map(r => [fmtDT(r.created_at), fmtPhone(r.phone), r.client_name, how(r.method)])].map(r => r.map(x => `"${String(x).replace(/"/g, '""')}"`).join(',')).join('\n');
+        const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'asked-to-stop.csv'; a.click(); return false; } });
+  });
   f.when.addEventListener('change', () => { f.send_at.classList.toggle('hidden', f.when.value !== 'later'); if (f.when.value === 'later' && !f.send_at.value) { const d = new Date(Date.now() + 864e5); d.setHours(10, 0, 0, 0); f.send_at.value = new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16); } });
   $('#othours').addEventListener('click', e => { e.preventDefault();
     modal('Calling hours for one-time sends', `<p class="small" style="margin-top:0">One-time calls only go out between these times, in the time zone of the number they're sent from. A send made outside these hours waits until they start. The law allows sales calls between 8 AM and 9 PM, so you can't go outside that.</p>
