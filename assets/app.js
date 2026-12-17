@@ -1364,6 +1364,10 @@ function billingPage() {
       <p class="small muted" style="margin:12px 0 0">Interested? Tell us what you need, so we can build it the way your organization works.</p></div>`;
 }
 
+const OT_VOICES = [['Polly.Matthew-Neural', 'Matthew (American, warm)'], ['Polly.Joey-Neural', 'Joey (American, younger)'], ['Polly.Stephen-Neural', 'Stephen (American, calm)'],
+  ['Polly.Gregory-Neural', 'Gregory (American, deep)'], ['Google.en-US-Neural2-J', 'James (American, newsreader)'], ['Google.en-US-Neural2-D', 'David (American, friendly)'],
+  ['Polly.Brian-Neural', 'Brian (British)'], ['Polly.Arthur-Neural', 'Arthur (British, older)'],
+  ['Polly.Joanna-Neural', 'Joanna (American, woman)'], ['Polly.Ruth-Neural', 'Ruth (American, woman)']];
 async function onetimePage() {
   if (!S.isPlatform) { $('#main').innerHTML = head('One-time sends', '') + '<div class="card panel">Only the platform owner can use this.</div>'; return; }
   const [{ data: orgs }, { data: sets }, { data: jobs }] = await Promise.all([
@@ -1389,6 +1393,8 @@ async function onetimePage() {
       <div class="grid2">
         <div class="field"><label>Caller ID people see</label><select name="cid"><option value="">The number it's sent from</option>${(cids || []).map(c => `<option value="${esc(c.phone)}">${esc(c.label)} · ${esc(fmtPhone(c.phone))}</option>`).join('')}</select>
           <div class="hint">Calls only. With the store's own number, people who call back reach the store, so the call-back message doesn't play. <a href="#" id="otcids">Manage caller IDs</a></div></div>
+        <div class="field"><label>Voice</label><select name="voice"><option value="">The account's voice</option>${OT_VOICES.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select>
+          <div class="hint">For read-aloud calls. Try them with "Listen" or "Call me" below.</div></div>
         <div class="field"><label>When</label><select name="when"><option value="now">Now</option><option value="later">Later…</option></select>
           <input type="datetime-local" name="send_at" class="hidden" style="margin-top:6px">
           <div class="hint">Calls go out only between ${t12(hours.start)} and ${t12(hours.end)}; outside those hours they wait. <a href="#" id="othours">Change calling hours</a></div></div>
@@ -1483,7 +1489,7 @@ async function onetimePage() {
       <div class="field"><label>Your phone</label><input id="otphone" type="tel" value="${esc(saved)}" placeholder="845-555-1234"></div>`,
       { saveText: '📞 Call me', onSave: async () => {
         const ph = $('#otphone').value.trim(); try { localStorage.setItem('cc_testphone', ph); } catch {}
-        const { data, error } = await sb.rpc('onetime_preview_call', { p_org: f.org.value, p_client: f.client.value.trim(), p_message: f.msg.value, p_mode: f.mode.value, p_audio: f.audio.value.trim() || null, p_phone: ph });
+        const { data, error } = await sb.rpc('onetime_preview_call', { p_org: f.org.value, p_client: f.client.value.trim(), p_message: f.msg.value, p_mode: f.mode.value, p_audio: f.audio.value.trim() || null, p_phone: ph, p_voice: f.voice.value || null });
         if (error) { toast(friendlyError(error), true); return false; }
         toast(`Calling ${fmtPhone(data)} within a minute…`);
       } });
@@ -1494,7 +1500,7 @@ async function onetimePage() {
     const row = { from_org: f.org.value, client_name: f.client.value.trim(), client_contact: f.contact.value.trim() || null, message: f.msg.value, mode: f.mode.value,
       audio_url: f.audio.value.trim() || null, recipients: recips, recipient_count: recips.length, rate_text: +f.rt.value || 0, rate_call: +f.rc.value || 0,
       price: f.price.value === '' ? null : +f.price.value, consent: f.consent.checked, ignore_dnd: f.nodnd.checked, callback_until: +f.cb.value ? new Date(Date.now() + f.cb.value * 864e5).toISOString() : null,
-      caller_id: f.cid.value || null, tax_exempt: f.taxex.checked, retry_no_answer: f.retry.checked, retry_after_min: +f.retry_min.value || 30,
+      caller_id: f.cid.value || null, voice_en: f.voice.value || null, tax_exempt: f.taxex.checked, retry_no_answer: f.retry.checked, retry_after_min: +f.retry_min.value || 30,
       send_at: f.when.value === 'later' && f.send_at.value ? new Date(f.send_at.value).toISOString() : null, updated_at: new Date().toISOString() };
     const r = editing ? await sb.from('onetime_jobs').update(row).eq('id', editing).select('id').single() : await sb.from('onetime_jobs').insert(row).select('id').single();
     if (r.error) { toast(friendlyError(r.error), true); return null; }
@@ -1542,7 +1548,7 @@ async function onetimePage() {
         ${j.mode === 'VOICE' ? (j.audio_url ? `<audio controls src="${esc(j.audio_url)}" style="width:100%"></audio>` : '—') : `<div style="padding:10px 12px;background:#fbfaf6;border:1px solid var(--line);border-radius:8px;white-space:pre-wrap;max-height:260px;overflow:auto">${esc(j.message)}</div>`}
         <details style="margin-top:12px"><summary class="small">The list (${num(ppl.length)})</summary><div class="small" style="max-height:200px;overflow:auto;margin-top:6px">${ppl.map(r => `${esc(fmtPhone(r.phone))}${r.name ? ' · ' + esc(r.name) : ''}`).join('<br>')}</div></details>`,
         { saveText: '📋 Use again', onSave: () => {
-          editing = null; recips = ppl; f.client.value = j.client_name; f.contact.value = j.client_contact || ''; f.org.value = j.from_org; f.mode.value = j.mode;
+          editing = null; recips = ppl; f.client.value = j.client_name; f.contact.value = j.client_contact || ''; f.org.value = j.from_org; f.mode.value = j.mode; f.voice.value = j.voice_en || ''; f.cid.value = j.caller_id || '';
           f.msg.value = j.message || ''; f.audio.value = j.audio_url || ''; f.rt.value = j.rate_text; f.rc.value = j.rate_call; delete f.price.dataset.touched; f.consent.checked = false;
           f.list.value = ppl.map(r => [r.phone, r.name].filter(Boolean).join(', ')).join('\n'); check(ppl.map(r => ({ phone: r.phone, name: r.name || '' }))); syncMode();
           window.scrollTo({ top: 0, behavior: 'smooth' }); toast('Copied into a new send. Change what you need, then send.');
@@ -1593,7 +1599,7 @@ async function onetimePage() {
     }
     if (e.target.closest('[data-open]')) {
       editing = j.id; recips = j.recipients || []; f.client.value = j.client_name; f.contact.value = j.client_contact || ''; f.org.value = j.from_org; f.mode.value = j.mode;
-      f.msg.value = j.message; f.audio.value = j.audio_url || ''; f.rt.value = j.rate_text; f.rc.value = j.rate_call; f.price.value = j.price ?? ''; f.price.dataset.touched = '1'; f.consent.checked = j.consent; f.nodnd.checked = !!j.ignore_dnd; f.cb.value = j.callback_until ? '7' : '0'; f.cid.value = j.caller_id || ''; f.taxex.checked = !!j.tax_exempt; f.retry.checked = !!j.retry_no_answer; f.retry_min.value = String(j.retry_after_min || 30);
+      f.msg.value = j.message; f.audio.value = j.audio_url || ''; f.rt.value = j.rate_text; f.rc.value = j.rate_call; f.price.value = j.price ?? ''; f.price.dataset.touched = '1'; f.consent.checked = j.consent; f.nodnd.checked = !!j.ignore_dnd; f.cb.value = j.callback_until ? '7' : '0'; f.cid.value = j.caller_id || ''; f.voice.value = j.voice_en || ''; f.taxex.checked = !!j.tax_exempt; f.retry.checked = !!j.retry_no_answer; f.retry_min.value = String(j.retry_after_min || 30);
       f.list.value = recips.map(r => [r.phone, r.name].filter(Boolean).join(', ')).join('\n'); $('#otsum').innerHTML = `<b>${num(recips.length)}</b> numbers ready`; syncMode(); window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   });
