@@ -1386,7 +1386,7 @@ async function onetimePage() {
         <div style="margin-top:6px"><button type="button" class="btn secondary sm" id="otcheck">✔ Check the list</button> <span id="otsum" class="small"></span></div></div>
       <div class="field" id="otmsgf"><label>Message</label><textarea name="msg" rows="4" style="width:100%" placeholder="Type the message. {name} = each person's first name, if the list has names."></textarea></div>
       <div class="field"><label>When someone calls back</label><select name="cb"><option value="0">Off</option><option value="1">1 day</option><option value="2">2 days</option><option value="3">3 days</option><option value="7" selected>1 week</option><option value="14">2 weeks</option><option value="30">30 days</option><option value="365">Until I stop it</option></select>
-        <div class="hint">People on this list who call the number back hear this same message, for this long. A newer one-time send to them replaces it. You can stop or change it below, under Past one-time sends.</div></div>
+        <div class="hint">People on this list who call the number back hear this same message, for this long, then: press 1 to hear it again, press 2 to stop getting calls from this client. Anyone who presses 2 is left out of this client's future sends. A newer one-time send to them replaces the message. You can stop or change it below, under Past one-time sends.</div></div>
       <div class="field hidden" id="otvoice"><label>Recording</label><input type="file" id="otaudio" accept="audio/*"> <span class="small muted">or link:</span> <input name="audio" placeholder="https://…" style="min-width:260px"></div>
       <div class="grid2">
         <div class="field"><label>Price per text ($)</label><input name="rt" type="number" step="0.01" min="0" value="${rate('onetime_rate_text')}"></div>
@@ -1414,10 +1414,10 @@ async function onetimePage() {
   const rowsFromSheet = rows => rows.map(r => { const cells = r.map(x => String(x ?? '').trim()); const pi = cells.findIndex(c => c.replace(/\D/g, '').length >= 10);
     return pi < 0 ? null : { phone: cells[pi], name: cells.filter((c, i) => i !== pi && c && c.replace(/\D/g, '').length < 7).join(' ') }; }).filter(Boolean);
   async function check(rows) {
-    const { data, error } = await sb.rpc('onetime_prepare', { p_rows: rows });
+    const { data, error } = await sb.rpc('onetime_prepare', { p_rows: rows, p_client: f.client.value.trim() });
     if (error) return toast(friendlyError(error), true);
     recips = data.recipients || [];
-    $('#otsum').innerHTML = `<b>${num(recips.length)}</b> numbers ready${data.invalid?.length ? ` · <span style="color:var(--bad)">${data.invalid.length} not valid</span> (${esc(data.invalid.slice(0, 5).join(', '))}${data.invalid.length > 5 ? '…' : ''})` : ''}${data.duplicates ? ` · ${data.duplicates} duplicates removed` : ''}`;
+    $('#otsum').innerHTML = `<b>${num(recips.length)}</b> numbers ready${data.invalid?.length ? ` · <span style="color:var(--bad)">${data.invalid.length} not valid</span> (${esc(data.invalid.slice(0, 5).join(', '))}${data.invalid.length > 5 ? '…' : ''})` : ''}${data.duplicates ? ` · ${data.duplicates} duplicates removed` : ''}${data.opted_out ? ` · <span style="color:var(--warn)">${data.opted_out} asked not to get calls from ${esc(f.client.value.trim())} (left out)</span>` : ''}`;
     calc();
   }
   $('#otcheck').addEventListener('click', () => check(rowsFromSheet(f.list.value.split(/\r?\n/).map(l => l.split(/[,\t;]/)))));
