@@ -1368,7 +1368,7 @@ async function onetimePage() {
   if (!S.isPlatform) { $('#main').innerHTML = head('One-time sends', '') + '<div class="card panel">Only the platform owner can use this.</div>'; return; }
   const [{ data: orgs }, { data: sets }, { data: jobs }] = await Promise.all([
     sb.from('organizations').select('id,name,twilio_number,is_demo').is('deleted_at', null).eq('active', true).order('name'),
-    sb.from('app_settings').select('key,value').in('key', ['onetime_rate_text', 'onetime_rate_call', 'onetime_call_hours', 'onetime_pay_link']),
+    sb.from('app_settings').select('key,value').in('key', ['onetime_rate_text', 'onetime_rate_call', 'onetime_call_hours', 'onetime_pay_link', 'onetime_pay_link_exempt']),
     sb.from('onetime_jobs').select('*').order('created_at', { ascending: false }).limit(50)]);
   const { data: cids } = await sb.from('onetime_caller_ids').select('*').order('label');
   const setv = k => (sets || []).find(x => x.key === k)?.value || '';
@@ -1411,7 +1411,8 @@ async function onetimePage() {
         <div class="field"><label>Price per call ($)</label><input name="rc" type="number" step="0.01" min="0" value="${rate('onetime_rate_call')}"></div>
       </div>
       <div class="card" style="padding:12px 14px;background:#fbfaf6;margin-bottom:12px"><div id="otcalc" class="small">Check the list to see the total.</div>
-        <div class="field" style="margin:8px 0 0"><label>Charge the client ($)</label><input name="price" type="number" step="0.01" min="0" style="max-width:180px"> <span class="small muted">Filled in from the prices above; change it if you like.</span></div></div>
+        <div class="field" style="margin:8px 0 0"><label>Charge the client ($)</label><input name="price" type="number" step="0.01" min="0" style="max-width:180px"> <span class="small muted">Filled in from the prices above; change it if you like.</span></div>
+        <label class="small" style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" name="taxex"> Tax-exempt client (for example a 501(c)(3)): their payment link adds no sales tax</label></div>
       <label style="display:flex;gap:8px;align-items:flex-start;margin-bottom:10px"><input type="checkbox" name="nodnd" style="margin-top:3px"> <span>Call now, even outside calling hours. <span class="muted small">(For urgent news only. Sales calls must stay between 8 AM and 9 PM.)</span></span></label>
       <label style="display:flex;gap:8px;align-items:flex-start;margin-bottom:14px"><input type="checkbox" name="consent" style="margin-top:3px"> <span>The client confirms the people on this list agreed to get messages from them. <span class="muted small">(Required by phone carriers and calling rules.)</span></span></label>
       <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap"><button type="button" class="btn secondary" id="otsave">💾 Save</button><button type="submit" class="btn gold">Send now</button></div>
@@ -1453,11 +1454,12 @@ async function onetimePage() {
   $('#othours').addEventListener('click', e => { e.preventDefault();
     modal('Calling hours for one-time sends', `<p class="small" style="margin-top:0">One-time calls only go out between these times, in the time zone of the number they're sent from. A send made outside these hours waits until they start. The law allows sales calls between 8 AM and 9 PM, so you can't go outside that.</p>
       <div class="grid2"><div class="field"><label>From</label><input type="time" name="hs" value="${esc(hours.start)}" min="08:00" max="21:00"></div><div class="field"><label>Until</label><input type="time" name="he" value="${esc(hours.end)}" min="08:00" max="21:00"></div></div>
-      <div class="field" style="margin-top:6px"><label>Card payment link for the client's email</label><input name="pl" value="${esc(setv('onetime_pay_link'))}" placeholder="https://buy.stripe.com/…">
-        <div class="hint">If set, the email the client gets when the send is done includes "To pay $… by card" with this link.</div></div>`,
+      <div class="field" style="margin-top:6px"><label>Card payment link (adds sales tax)</label><input name="pl" value="${esc(setv('onetime_pay_link'))}" placeholder="https://buy.stripe.com/…"></div>
+      <div class="field"><label>Card payment link for tax-exempt clients (no sales tax)</label><input name="plx" value="${esc(setv('onetime_pay_link_exempt'))}" placeholder="https://buy.stripe.com/…">
+        <div class="hint">The email the client gets when the send is done says "To pay $… by card" with one of these links, depending on "Tax-exempt client". The client types in the amount from the email.</div></div>`,
       { onSave: async m => {
         const r1 = await sb.rpc('onetime_save_hours', { p_start: m.hs.value, p_end: m.he.value }); if (r1.error) { toast(friendlyError(r1.error), true); return false; }
-        const r2 = await sb.rpc('onetime_save_paylink', { p_url: m.pl.value.trim() }); if (r2.error) { toast(friendlyError(r2.error), true); return false; }
+        const r2 = await sb.rpc('onetime_save_paylink', { p_url: m.pl.value.trim(), p_url_exempt: m.plx.value.trim() }); if (r2.error) { toast(friendlyError(r2.error), true); return false; }
         toast('Saved'); onetimePage(); } }); });
   $('#otcids').addEventListener('click', e => { e.preventDefault();
     modal('Caller IDs', `<p class="small" style="margin-top:0">A caller ID is a phone number calls can show instead of the number they're sent from, for example the store's own number. <b>First verify it in Twilio</b>: Phone Numbers → Manage → <a href="https://console.twilio.com/us1/develop/phone-numbers/manage/verified" target="_blank" rel="noopener">Verified Caller IDs</a> → Add. Twilio calls that number with a code. Then add it here.</p>
@@ -1492,7 +1494,7 @@ async function onetimePage() {
     const row = { from_org: f.org.value, client_name: f.client.value.trim(), client_contact: f.contact.value.trim() || null, message: f.msg.value, mode: f.mode.value,
       audio_url: f.audio.value.trim() || null, recipients: recips, recipient_count: recips.length, rate_text: +f.rt.value || 0, rate_call: +f.rc.value || 0,
       price: f.price.value === '' ? null : +f.price.value, consent: f.consent.checked, ignore_dnd: f.nodnd.checked, callback_until: +f.cb.value ? new Date(Date.now() + f.cb.value * 864e5).toISOString() : null,
-      caller_id: f.cid.value || null, retry_no_answer: f.retry.checked, retry_after_min: +f.retry_min.value || 30,
+      caller_id: f.cid.value || null, tax_exempt: f.taxex.checked, retry_no_answer: f.retry.checked, retry_after_min: +f.retry_min.value || 30,
       send_at: f.when.value === 'later' && f.send_at.value ? new Date(f.send_at.value).toISOString() : null, updated_at: new Date().toISOString() };
     const r = editing ? await sb.from('onetime_jobs').update(row).eq('id', editing).select('id').single() : await sb.from('onetime_jobs').insert(row).select('id').single();
     if (r.error) { toast(friendlyError(r.error), true); return null; }
@@ -1591,7 +1593,7 @@ async function onetimePage() {
     }
     if (e.target.closest('[data-open]')) {
       editing = j.id; recips = j.recipients || []; f.client.value = j.client_name; f.contact.value = j.client_contact || ''; f.org.value = j.from_org; f.mode.value = j.mode;
-      f.msg.value = j.message; f.audio.value = j.audio_url || ''; f.rt.value = j.rate_text; f.rc.value = j.rate_call; f.price.value = j.price ?? ''; f.price.dataset.touched = '1'; f.consent.checked = j.consent; f.nodnd.checked = !!j.ignore_dnd; f.cb.value = j.callback_until ? '7' : '0'; f.cid.value = j.caller_id || ''; f.retry.checked = !!j.retry_no_answer; f.retry_min.value = String(j.retry_after_min || 30);
+      f.msg.value = j.message; f.audio.value = j.audio_url || ''; f.rt.value = j.rate_text; f.rc.value = j.rate_call; f.price.value = j.price ?? ''; f.price.dataset.touched = '1'; f.consent.checked = j.consent; f.nodnd.checked = !!j.ignore_dnd; f.cb.value = j.callback_until ? '7' : '0'; f.cid.value = j.caller_id || ''; f.taxex.checked = !!j.tax_exempt; f.retry.checked = !!j.retry_no_answer; f.retry_min.value = String(j.retry_after_min || 30);
       f.list.value = recips.map(r => [r.phone, r.name].filter(Boolean).join(', ')).join('\n'); $('#otsum').innerHTML = `<b>${num(recips.length)}</b> numbers ready`; syncMode(); window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   });
