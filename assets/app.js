@@ -1486,13 +1486,20 @@ async function onetimePage() {
     const vs = (window.speechSynthesis?.getVoices() || []).filter(v => /^en/i.test(v.lang)); if (!vs.length) return null;
     const sel = f.voice.value || '', label = (OT_VOICES.find(x => x[0] === sel) || [])[1] || '';
     const woman = /woman/i.test(label), brit = /British/i.test(label);
-    const female = /female|zira|samantha|susan|hazel|libby|sonia|aria|jenny|michelle|karen|serena|victoria|google us english$/i, male = /male|david|mark|daniel|guy|george|ryan|christopher|eric|james|matthew|alex|fred|google uk english male/i;
+    const female = /female|zira|samantha|susan|hazel|libby|sonia|\baria\b|jenny|michelle|karen|serena|victoria|ava|emma|google us english$/i, male = /\bmale\b|david|mark|daniel|\bguy\b|george|ryan|christopher|eric|james|matthew|alex|fred|andrew|brian|roger|steffan/i;
     const want = vs.filter(v => (brit ? /GB/i.test(v.lang) : /US/i.test(v.lang)));
     const pool = want.length ? want : vs;
-    return pool.find(v => (woman ? female : male).test(v.name) && !(woman ? male : female).test(v.name) && /natural|online|neural|google/i.test(v.name))
-        || pool.find(v => (woman ? female : male).test(v.name) && !(woman ? male : female).test(v.name)) || pool[0];
+    const ok = v => (woman ? female : male).test(v.name) && !(woman ? male : female).test(v.name);
+    return pool.find(v => ok(v) && /natural|online|neural/i.test(v.name)) || pool.find(ok) || vs.find(ok)
+        || pool.find(v => !(woman ? male : female).test(v.name)) || pool[0];
   };
-  lbtn.addEventListener('click', () => {
+  const voicesReady = () => new Promise(res => {
+    const now = window.speechSynthesis?.getVoices() || []; if (now.length) return res(now);
+    const t = setTimeout(() => res(speechSynthesis.getVoices()), 1500);
+    speechSynthesis.addEventListener('voiceschanged', () => { clearTimeout(t); res(speechSynthesis.getVoices()); }, { once: true });
+  });
+  try { window.speechSynthesis?.getVoices(); } catch {}
+  lbtn.addEventListener('click', async () => {
     if (lbtn.textContent.includes('Stop')) return stopListen();
     if (f.mode.value === 'VOICE') {
       const u = f.audio.value.trim(); if (!u) return toast('Add the recording first.', true);
@@ -1500,7 +1507,7 @@ async function onetimePage() {
     }
     if (!f.msg.value.trim()) return toast('Type the message first.', true);
     if (!('speechSynthesis' in window)) return toast('This browser can\'t play a preview. Use "Call me" instead.', true);
-    speechSynthesis.cancel();
+    speechSynthesis.cancel(); await voicesReady();
     const u = new SpeechSynthesisUtterance(spoken() + ' To hear this message again, press 1.');
     const v = pickVoice(); if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'en-US';
     u.rate = 0.95; u.onend = stopListen; u.onerror = stopListen;
