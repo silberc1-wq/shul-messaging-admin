@@ -1371,13 +1371,14 @@ async function onetimePage() {
     sb.from('onetime_jobs').select('*').order('created_at', { ascending: false }).limit(50)]);
   const rate = k => parseFloat((sets || []).find(x => x.key === k)?.value || (k.endsWith('text') ? '0.05' : '0.10'));
   let recips = [], audio = null, editing = null;
+  let otDefaultOrg = 'e34e85c7-fd42-4eb0-9cb0-83aa2c9e2916'; try { otDefaultOrg = localStorage.getItem('cc_ot_org') || otDefaultOrg; } catch {}
   const money = n => '$' + (Math.round((+n || 0) * 100) / 100).toFixed(2);
   $('#main').innerHTML = head('One-time sends', 'Send to a list someone gives you, once, and charge them for it. The numbers are kept only inside the job: they never become contacts, so there is nothing to delete afterwards. It does not use any organization\'s monthly credits.')
     + `<form class="card panel" id="otf" novalidate style="max-width:880px">
       <div class="grid2">
         <div class="field"><label>Client (who it's for)</label><input name="client" required placeholder="e.g. Cohen family, Bais Yaakov dinner"><div class="hint">Texts start with "<b>this name</b> via CommunityConnect:".</div></div>
-        <div class="field"><label>Client phone or email</label><input name="contact" placeholder="For the bill"></div>
-        <div class="field"><label>Send from the number of</label><select name="org">${(orgs || []).filter(o => !o.is_demo).map(o => `<option value="${o.id}">${esc(o.name)} · ${esc(fmtPhone(o.twilio_number))}</option>`).join('')}</select><div class="hint">Replies to the texts arrive at that organization.</div></div>
+        <div class="field"><label>Client phone or email</label><input name="contact" placeholder="For the bill"><div class="hint">If it's an email address, they get an email when the send is done, with the message, how many were reached and the charge.</div></div>
+        <div class="field"><label>Send from the number of</label><select name="org">${(orgs || []).filter(o => !o.is_demo).map(o => `<option value="${o.id}" ${o.id === otDefaultOrg ? 'selected' : ''}>${esc(o.name)} · ${esc(fmtPhone(o.twilio_number))}</option>`).join('')}</select><div class="hint">Replies to the texts arrive at that organization.</div></div>
         <div class="field"><label>How</label><select name="mode"><option value="TEXT">Text</option><option value="CALL">Phone call (read aloud)</option><option value="BOTH">Text and phone call</option><option value="VOICE">Voice recording (call)</option></select></div>
       </div>
       <div class="field"><label>The list</label>
@@ -1388,6 +1389,9 @@ async function onetimePage() {
       <div class="field"><label>When someone calls back</label><select name="cb"><option value="0">Off</option><option value="1">1 day</option><option value="2">2 days</option><option value="3">3 days</option><option value="7" selected>1 week</option><option value="14">2 weeks</option><option value="30">30 days</option><option value="365">Until I stop it</option></select>
         <div class="hint">People on this list who call the number back hear this same message, for this long, then: press 1 to hear it again, press 2 to stop getting calls from this client. Anyone who presses 2 is left out of this client's future sends. A newer one-time send to them replaces the message. You can stop or change it below, under Past one-time sends.</div></div>
       <div class="field hidden" id="otvoice"><label>Recording</label><input type="file" id="otaudio" accept="audio/*"> <span class="small muted">or link:</span> <input name="audio" placeholder="https://…" style="min-width:260px"></div>
+      <div class="card" style="padding:10px 14px;margin-bottom:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><b class="small">🔊 Before sending:</b>
+        <button type="button" class="btn ghost sm" id="otlisten">▶ Listen here</button><button type="button" class="btn ghost sm" id="otcallme">📞 Call me to hear it</button>
+        <span class="small muted">"Listen here" uses your computer's voice. "Call me" calls your phone with exactly what they will hear, and you can try pressing 1 and 9.</span></div>
       <div class="grid2">
         <div class="field"><label>Price per text ($)</label><input name="rt" type="number" step="0.01" min="0" value="${rate('onetime_rate_text')}"></div>
         <div class="field"><label>Price per call ($)</label><input name="rc" type="number" step="0.01" min="0" value="${rate('onetime_rate_call')}"></div>
@@ -1414,10 +1418,10 @@ async function onetimePage() {
   const rowsFromSheet = rows => rows.map(r => { const cells = r.map(x => String(x ?? '').trim()); const pi = cells.findIndex(c => c.replace(/\D/g, '').length >= 10);
     return pi < 0 ? null : { phone: cells[pi], name: cells.filter((c, i) => i !== pi && c && c.replace(/\D/g, '').length < 7).join(' ') }; }).filter(Boolean);
   async function check(rows) {
-    const { data, error } = await sb.rpc('onetime_prepare', { p_rows: rows, p_client: f.client.value.trim() });
+    const { data, error } = await sb.rpc('onetime_prepare', { p_rows: rows, p_client: f.client.value.trim(), p_org: f.org.value });
     if (error) return toast(friendlyError(error), true);
     recips = data.recipients || [];
-    $('#otsum').innerHTML = `<b>${num(recips.length)}</b> numbers ready${data.invalid?.length ? ` · <span style="color:var(--bad)">${data.invalid.length} not valid</span> (${esc(data.invalid.slice(0, 5).join(', '))}${data.invalid.length > 5 ? '…' : ''})` : ''}${data.duplicates ? ` · ${data.duplicates} duplicates removed` : ''}${data.opted_out ? ` · <span style="color:var(--warn)">${data.opted_out} asked not to get calls from ${esc(f.client.value.trim())} (left out)</span>` : ''}`;
+    $('#otsum').innerHTML = `<b>${num(recips.length)}</b> numbers ready${data.invalid?.length ? ` · <span style="color:var(--bad)">${data.invalid.length} not valid</span> (${esc(data.invalid.slice(0, 5).join(', '))}${data.invalid.length > 5 ? '…' : ''})` : ''}${data.duplicates ? ` · ${data.duplicates} duplicates removed` : ''}${data.opted_out ? ` · <span style="color:var(--warn)">${data.opted_out} asked not to get calls from ${esc(f.client.value.trim())} (left out)</span>` : ''}${data.stopped ? ` · <span style="color:var(--warn)">${data.stopped} texted STOP to this number (left out)</span>` : ''}`;
     calc();
   }
   $('#otcheck').addEventListener('click', () => check(rowsFromSheet(f.list.value.split(/\r?\n/).map(l => l.split(/[,\t;]/)))));
@@ -1431,6 +1435,23 @@ async function onetimePage() {
   });
   ['input', 'change'].forEach(ev => f.addEventListener(ev, e => { if (e.target === f.price) f.price.dataset.touched = '1'; else if (['msg', 'rt', 'rc', 'client', 'mode'].includes(e.target.name)) calc(); }));
   f.mode.addEventListener('change', syncMode);
+  const spoken = () => (f.msg.value.toLowerCase().includes(f.client.value.trim().toLowerCase()) && f.client.value.trim() ? '' : `This is a message from ${f.client.value.trim() || 'the client'}. `) + f.msg.value;
+  $('#otlisten').addEventListener('click', () => {
+    if (f.mode.value === 'VOICE') { const u = f.audio.value.trim(); if (!u) return toast('Add the recording first.', true); new Audio(u).play().catch(() => toast('Could not play that recording.', true)); return; }
+    if (!f.msg.value.trim()) return toast('Type the message first.', true);
+    speakParts([{ text: spoken() + ' To hear this message again, press 1.', lang: 'en' }]);
+  });
+  $('#otcallme').addEventListener('click', () => {
+    let saved = ''; try { saved = localStorage.getItem('cc_testphone') || ''; } catch {}
+    modal('Call me to hear it', `<p style="margin-top:0">We'll call this phone from ${esc(f.org.selectedOptions[0]?.text || '')} with exactly what the people on the list will hear. Nothing is sent to the list.</p>
+      <div class="field"><label>Your phone</label><input id="otphone" type="tel" value="${esc(saved)}" placeholder="845-555-1234"></div>`,
+      { saveText: '📞 Call me', onSave: async () => {
+        const ph = $('#otphone').value.trim(); try { localStorage.setItem('cc_testphone', ph); } catch {}
+        const { data, error } = await sb.rpc('onetime_preview_call', { p_org: f.org.value, p_client: f.client.value.trim(), p_message: f.msg.value, p_mode: f.mode.value, p_audio: f.audio.value.trim() || null, p_phone: ph });
+        if (error) { toast(friendlyError(error), true); return false; }
+        toast(`Calling ${fmtPhone(data)} within a minute…`);
+      } });
+  });
   async function save() {
     if (!f.client.value.trim()) { toast('Type who the send is for.', true); return null; }
     if (!recips.length) { toast('Add the list and press "Check the list".', true); return null; }
@@ -1445,6 +1466,7 @@ async function onetimePage() {
   f.addEventListener('submit', async e => {
     e.preventDefault();
     if (!f.consent.checked) return toast('Check the box confirming the people agreed to get messages.', true);
+    try { localStorage.setItem('cc_ot_org', f.org.value); } catch {}
     const id = await save(); if (!id) return;
     const isCall = ['CALL', 'BOTH'].includes(f.mode.value), isVoice = f.mode.value === 'VOICE';
     const said = isVoice ? `🎙️ The recording plays, after "This is a message from ${esc(f.client.value)}."`
@@ -1462,7 +1484,7 @@ async function onetimePage() {
         <td class="small">${esc((orgs || []).find(o => o.id === j.from_org)?.name || '')}</td><td>${num(j.recipient_count)}</td>
         <td>${{ TEXT: 'Text', CALL: 'Call', BOTH: 'Text + call', VOICE: 'Recording' }[j.mode]}</td><td>${j.price != null ? money(j.price) : '—'}</td>
         <td><input type="checkbox" data-paid ${j.paid ? 'checked' : ''} title="Mark paid"></td><td>${pill(j.status)}${j.callback_until && new Date(j.callback_until) > new Date() ? `<div class="small" style="margin-top:4px">🔁 Call-back on until ${esc((new Date(j.callback_until) - new Date()) > 200 * 864e5 ? 'you stop it' : fmtDT(j.callback_until))}</div>` : ''}</td>
-        <td style="white-space:nowrap">${j.history_id ? '<button type="button" class="btn sm" data-rep>📊 Report</button> ' : ''}${['SENDING', 'SENT'].includes(j.status) ? `<button type="button" class="btn ghost sm" data-cb title="What people on this list hear when they call back">🔁 Call-back</button> ` : ''}${j.status === 'QUEUED' && j.mode !== 'TEXT' && !j.ignore_dnd ? '<button type="button" class="btn gold sm" data-now title="It is waiting for quiet hours to end">📞 Call now</button> ' : ''}${j.status === 'DRAFT' ? '<button type="button" class="btn secondary sm" data-open>Open</button> <button type="button" class="btn ghost sm" data-del>🗑</button> ' : ''}<button type="button" class="btn ghost sm" data-bill>📋 Bill</button></td></tr>`).join('')}</tbody></table></div>`
+        <td style="white-space:nowrap"><button type="button" class="btn ghost sm" data-view>👁 View</button> ${j.history_id ? '<button type="button" class="btn sm" data-rep>📊 Report</button> <button type="button" class="btn ghost sm" data-resp title="Call-backs, texts back and people who asked to stop">📥 Responses</button> ' : ''}${['SENDING', 'SENT'].includes(j.status) ? `<button type="button" class="btn ghost sm" data-cb title="What people on this list hear when they call back">🔁 Call-back</button> ` : ''}${j.status === 'QUEUED' && j.mode !== 'TEXT' && !j.ignore_dnd ? '<button type="button" class="btn gold sm" data-now title="It is waiting for quiet hours to end">📞 Call now</button> ' : ''}${j.status === 'DRAFT' ? '<button type="button" class="btn secondary sm" data-open>Open</button> <button type="button" class="btn ghost sm" data-del>🗑</button> ' : ''}<button type="button" class="btn ghost sm" data-bill>📋 Bill</button></td></tr>`).join('')}</tbody></table></div>`
       : '<div class="empty">No one-time sends yet.</div>';
   }
   $('#otjobs').addEventListener('click', async e => {
@@ -1470,6 +1492,42 @@ async function onetimePage() {
     const { data: j } = await sb.from('onetime_jobs').select('*').eq('id', tr.dataset.id).single(); if (!j) return;
     if (e.target.closest('[data-paid]')) { check2(await sb.from('onetime_jobs').update({ paid: e.target.checked, updated_at: new Date().toISOString() }).eq('id', j.id), e.target.checked ? 'Marked paid' : 'Marked unpaid'); }
     if (e.target.closest('[data-rep]')) { const { data: h } = await sb.from('message_history').select('*').eq('id', j.history_id).single(); const { data: s2 } = await sb.rpc('delivery_summary', { p_org: h.org_id, p_ids: [h.id] }); h._rep = (s2 || [])[0]; deliveryReport(h); }
+    if (e.target.closest('[data-view]')) {
+      const org = (orgs || []).find(o => o.id === j.from_org);
+      const ppl = (j.recipients || []);
+      modal(`${j.client_name} · ${fmtDT(j.sent_at || j.created_at)}`, `<div class="small" style="display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin-bottom:12px">
+          <b>Status</b><span>${pill(j.status)}</span><b>How</b><span>${{ TEXT: 'Text', CALL: 'Phone call (read aloud)', BOTH: 'Text and phone call', VOICE: 'Voice recording' }[j.mode]}</span>
+          <b>From</b><span>${esc(org?.name || '')} · ${esc(fmtPhone(org?.twilio_number || ''))}</span><b>People</b><span>${num(j.recipient_count)}</span>
+          <b>Charge</b><span>${j.price != null ? money(j.price) : '—'}${j.paid ? ' · paid' : ''}</span>
+          <b>Call-back</b><span>${j.callback_until && new Date(j.callback_until) > new Date() ? 'on until ' + esc(fmtDT(j.callback_until)) : 'off'}</span></div>
+        <label class="small"><b>The message</b></label>
+        ${j.mode === 'VOICE' ? (j.audio_url ? `<audio controls src="${esc(j.audio_url)}" style="width:100%"></audio>` : '—') : `<div style="padding:10px 12px;background:#fbfaf6;border:1px solid var(--line);border-radius:8px;white-space:pre-wrap;max-height:260px;overflow:auto">${esc(j.message)}</div>`}
+        <details style="margin-top:12px"><summary class="small">The list (${num(ppl.length)})</summary><div class="small" style="max-height:200px;overflow:auto;margin-top:6px">${ppl.map(r => `${esc(fmtPhone(r.phone))}${r.name ? ' · ' + esc(r.name) : ''}`).join('<br>')}</div></details>`,
+        { saveText: '📋 Use again', onSave: () => {
+          editing = null; recips = ppl; f.client.value = j.client_name; f.contact.value = j.client_contact || ''; f.org.value = j.from_org; f.mode.value = j.mode;
+          f.msg.value = j.message || ''; f.audio.value = j.audio_url || ''; f.rt.value = j.rate_text; f.rc.value = j.rate_call; delete f.price.dataset.touched; f.consent.checked = false;
+          f.list.value = ppl.map(r => [r.phone, r.name].filter(Boolean).join(', ')).join('\n'); check(ppl.map(r => ({ phone: r.phone, name: r.name || '' }))); syncMode();
+          window.scrollTo({ top: 0, behavior: 'smooth' }); toast('Copied into a new send. Change what you need, then send.');
+        } });
+      return;
+    }
+    if (e.target.closest('[data-resp]')) {
+      const { data: rows, error } = await sb.rpc('onetime_responses', { p_job: j.id });
+      if (error) return toast(friendlyError(error), true);
+      const list = rows || [];
+      const cnt = k => list.filter(r => r.kind === k).length;
+      const icon = { 'Called back': '📞', 'Texted back': '💬', 'Texted STOP': '🚫', 'Asked to stop': '🚫' };
+      const m = modal(`Responses · ${j.client_name}`, `<p class="small" style="margin-top:0">Since it was sent on ${esc(fmtDT(j.sent_at || j.created_at))}:
+          <b>${cnt('Called back')}</b> called back · <b>${cnt('Texted back')}</b> texted back · <b>${cnt('Asked to stop') + cnt('Texted STOP')}</b> asked to stop.</p>
+        ${list.length ? `<div class="table-wrap" style="max-height:340px;overflow:auto"><table class="data"><thead><tr><th>When</th><th>Who</th><th>What</th><th>Details</th></tr></thead><tbody>${list.map(r => `<tr><td class="nowrap small">${esc(fmtDT(r.at))}</td><td class="nowrap">${esc(fmtPhone(r.phone))}${r.name ? `<div class="small muted">${esc(r.name)}</div>` : ''}</td><td class="nowrap">${icon[r.kind] || ''} ${esc(r.kind)}</td><td class="small">${esc(r.detail || '')}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">No call-backs or texts back yet.</div>'}`,
+        { saveText: '⬇️ Download (CSV)', onSave: () => {
+          const csv = [['When', 'Phone', 'Name', 'What', 'Details'], ...list.map(r => [fmtDT(r.at), fmtPhone(r.phone), r.name || '', r.kind, r.detail || ''])]
+            .map(r => r.map(x => `"${String(x).replace(/"/g, '""')}"`).join(',')).join('\n');
+          const a2 = document.createElement('a'); a2.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a2.download = `responses-${j.client_name.replace(/\W+/g, '-')}.csv`; a2.click();
+          return false;
+        } });
+      return;
+    }
     if (e.target.closest('[data-cb]')) {
       const on = j.callback_until && new Date(j.callback_until) > new Date();
       modal('Call-back message', `<p class="small">People on this list who call ${esc((orgs || []).find(o => o.id === j.from_org)?.name || 'the number')} back hear this message${on ? `. It's on until <b>${esc(fmtDT(j.callback_until))}</b>` : `. It's <b>off</b> now`}.</p>
