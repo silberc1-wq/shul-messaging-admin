@@ -1444,7 +1444,10 @@ async function onetimePage() {
     e.preventDefault();
     if (!f.consent.checked) return toast('Check the box confirming the people agreed to get messages.', true);
     const id = await save(); if (!id) return;
-    if (!await confirmBox('Send this one-time message?', `${esc(f.client.value)} · ${num(recips.length)} people · charge ${money(f.price.value)}`, 'Send now', false)) return;
+    const isCall = ['CALL', 'BOTH'].includes(f.mode.value), isVoice = f.mode.value === 'VOICE';
+    const said = isVoice ? `🎙️ The recording plays, after "This is a message from ${esc(f.client.value)}."`
+      : `${isCall ? '📞 The call says:' : '💬 The text says:'}<div style="margin-top:6px;padding:10px 12px;background:#fbfaf6;border:1px solid var(--line);border-radius:8px;white-space:pre-wrap;max-height:220px;overflow:auto">${isCall ? `This is a message from ${esc(f.client.value)}. ` : ''}${esc(f.msg.value)}</div>`;
+    if (!await confirmBox('Send this one-time message?', `${esc(f.client.value)} · ${num(recips.length)} people · charge ${money(f.price.value)}</p><p class="small">${said}`, 'Send now', false)) return;
     const { error } = await sb.rpc('onetime_send', { p_job: id });
     if (error) return toast(friendlyError(error), true);
     toast(f.nodnd.checked ? 'Sending now.' : 'Sending. Calls wait until quiet hours end.'); editing = null; recips = []; f.reset(); delete f.price.dataset.touched; $('#otsum').innerHTML = ''; calc(); drawJobs();
