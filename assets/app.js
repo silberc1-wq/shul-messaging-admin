@@ -1367,8 +1367,12 @@ async function onetimePage() {
   if (!S.isPlatform) { $('#main').innerHTML = head('One-time sends', '') + '<div class="card panel">Only the platform owner can use this.</div>'; return; }
   const [{ data: orgs }, { data: sets }, { data: jobs }] = await Promise.all([
     sb.from('organizations').select('id,name,twilio_number,is_demo').is('deleted_at', null).eq('active', true).order('name'),
-    sb.from('app_settings').select('key,value').in('key', ['onetime_rate_text', 'onetime_rate_call']),
+    sb.from('app_settings').select('key,value').in('key', ['onetime_rate_text', 'onetime_rate_call', 'onetime_call_hours', 'onetime_pay_link']),
     sb.from('onetime_jobs').select('*').order('created_at', { ascending: false }).limit(50)]);
+  const { data: cids } = await sb.from('onetime_caller_ids').select('*').order('label');
+  const setv = k => (sets || []).find(x => x.key === k)?.value || '';
+  let hours = { start: '09:00', end: '20:00' }; try { hours = { ...hours, ...JSON.parse(setv('onetime_call_hours') || '{}') }; } catch {}
+  const t12 = t => { const [h, m] = t.split(':').map(Number); return `${(h % 12) || 12}${m ? ':' + String(m).padStart(2, '0') : ''} ${h < 12 ? 'AM' : 'PM'}`; };
   const rate = k => parseFloat((sets || []).find(x => x.key === k)?.value || (k.endsWith('text') ? '0.05' : '0.10'));
   let recips = [], audio = null, editing = null;
   let otDefaultOrg = 'e34e85c7-fd42-4eb0-9cb0-83aa2c9e2916'; try { otDefaultOrg = localStorage.getItem('cc_ot_org') || otDefaultOrg; } catch {}
@@ -1381,13 +1385,22 @@ async function onetimePage() {
         <div class="field"><label>Send from the number of</label><select name="org">${(orgs || []).filter(o => !o.is_demo).map(o => `<option value="${o.id}" ${o.id === otDefaultOrg ? 'selected' : ''}>${esc(o.name)} · ${esc(fmtPhone(o.twilio_number))}</option>`).join('')}</select><div class="hint">Replies to the texts arrive at that organization.</div></div>
         <div class="field"><label>How</label><select name="mode"><option value="TEXT">Text</option><option value="CALL">Phone call (read aloud)</option><option value="BOTH">Text and phone call</option><option value="VOICE">Voice recording (call)</option></select></div>
       </div>
+      <div class="grid2">
+        <div class="field"><label>Caller ID people see</label><select name="cid"><option value="">The number it's sent from</option>${(cids || []).map(c => `<option value="${esc(c.phone)}">${esc(c.label)} · ${esc(fmtPhone(c.phone))}</option>`).join('')}</select>
+          <div class="hint">Calls only. With the store's own number, people who call back reach the store, so the call-back message doesn't play. <a href="#" id="otcids">Manage caller IDs</a></div></div>
+        <div class="field"><label>When</label><select name="when"><option value="now">Now</option><option value="later">Later…</option></select>
+          <input type="datetime-local" name="send_at" class="hidden" style="margin-top:6px">
+          <div class="hint">Calls go out only between ${t12(hours.start)} and ${t12(hours.end)}; outside those hours they wait. <a href="#" id="othours">Change calling hours</a></div></div>
+      </div>
+      <div class="field"><label style="display:flex;gap:8px;align-items:center;font-weight:normal"><input type="checkbox" name="retry"> Call again if there's no answer or it's busy, once, after
+        <select name="retry_min" style="width:auto;padding:4px 8px"><option value="15">15 minutes</option><option value="30" selected>30 minutes</option><option value="60">1 hour</option><option value="120">2 hours</option></select></label></div>
       <div class="field"><label>The list</label>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px"><label class="btn secondary sm" style="cursor:pointer">📄 Upload Excel or CSV<input type="file" id="otfile" accept=".csv,.xlsx,.xls,.txt" hidden></label><span class="small muted">or paste below, one per line: phone, name (name is optional)</span></div>
         <textarea name="list" rows="5" style="width:100%" placeholder="845-555-1234, Moshe Klein&#10;718-555-9876"></textarea>
         <div style="margin-top:6px"><button type="button" class="btn secondary sm" id="otcheck">✔ Check the list</button> <span id="otsum" class="small"></span></div></div>
       <div class="field" id="otmsgf"><label>Message</label><textarea name="msg" rows="4" style="width:100%" placeholder="Type the message. {name} = each person's first name, if the list has names."></textarea></div>
       <div class="field"><label>When someone calls back</label><select name="cb"><option value="0">Off</option><option value="1">1 day</option><option value="2">2 days</option><option value="3">3 days</option><option value="7" selected>1 week</option><option value="14">2 weeks</option><option value="30">30 days</option><option value="365">Until I stop it</option></select>
-        <div class="hint">People on this list who call the number back hear this same message, for this long, then: press 1 to hear it again, press 2 to stop getting calls from this client. Anyone who presses 2 is left out of this client's future sends. A newer one-time send to them replaces the message. You can stop or change it below, under Past one-time sends.</div></div>
+        <div class="hint">People on this list who call the number back hear this same message, for this long, and can press 1 to hear it again or 9 to stop getting calls from this client (9 also works during the call itself). Anyone who presses 9 is left out of this client's future sends. A newer one-time send to them replaces the message. You can stop or change it below, under Past one-time sends.</div></div>
       <div class="field hidden" id="otvoice"><label>Recording</label><input type="file" id="otaudio" accept="audio/*"> <span class="small muted">or link:</span> <input name="audio" placeholder="https://…" style="min-width:260px"></div>
       <div class="card" style="padding:10px 14px;margin-bottom:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><b class="small">🔊 Before sending:</b>
         <button type="button" class="btn ghost sm" id="otlisten">▶ Listen here</button><button type="button" class="btn ghost sm" id="otcallme">📞 Call me to hear it</button>
@@ -1398,7 +1411,7 @@ async function onetimePage() {
       </div>
       <div class="card" style="padding:12px 14px;background:#fbfaf6;margin-bottom:12px"><div id="otcalc" class="small">Check the list to see the total.</div>
         <div class="field" style="margin:8px 0 0"><label>Charge the client ($)</label><input name="price" type="number" step="0.01" min="0" style="max-width:180px"> <span class="small muted">Filled in from the prices above; change it if you like.</span></div></div>
-      <label style="display:flex;gap:8px;align-items:flex-start;margin-bottom:10px"><input type="checkbox" name="nodnd" style="margin-top:3px"> <span>Call now, even during quiet hours. <span class="muted small">(Otherwise calls wait until quiet hours end for the number it's sent from.)</span></span></label>
+      <label style="display:flex;gap:8px;align-items:flex-start;margin-bottom:10px"><input type="checkbox" name="nodnd" style="margin-top:3px"> <span>Call now, even outside calling hours. <span class="muted small">(For urgent news only. Sales calls must stay between 8 AM and 9 PM.)</span></span></label>
       <label style="display:flex;gap:8px;align-items:flex-start;margin-bottom:14px"><input type="checkbox" name="consent" style="margin-top:3px"> <span>The client confirms the people on this list agreed to get messages from them. <span class="muted small">(Required by phone carriers and calling rules.)</span></span></label>
       <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap"><button type="button" class="btn secondary" id="otsave">💾 Save</button><button type="submit" class="btn gold">Send now</button></div>
     </form>
@@ -1435,6 +1448,26 @@ async function onetimePage() {
   });
   ['input', 'change'].forEach(ev => f.addEventListener(ev, e => { if (e.target === f.price) f.price.dataset.touched = '1'; else if (['msg', 'rt', 'rc', 'client', 'mode'].includes(e.target.name)) calc(); }));
   f.mode.addEventListener('change', syncMode);
+  f.when.addEventListener('change', () => { f.send_at.classList.toggle('hidden', f.when.value !== 'later'); if (f.when.value === 'later' && !f.send_at.value) { const d = new Date(Date.now() + 864e5); d.setHours(10, 0, 0, 0); f.send_at.value = new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16); } });
+  $('#othours').addEventListener('click', e => { e.preventDefault();
+    modal('Calling hours for one-time sends', `<p class="small" style="margin-top:0">One-time calls only go out between these times, in the time zone of the number they're sent from. A send made outside these hours waits until they start. The law allows sales calls between 8 AM and 9 PM, so you can't go outside that.</p>
+      <div class="grid2"><div class="field"><label>From</label><input type="time" name="hs" value="${esc(hours.start)}" min="08:00" max="21:00"></div><div class="field"><label>Until</label><input type="time" name="he" value="${esc(hours.end)}" min="08:00" max="21:00"></div></div>
+      <div class="field" style="margin-top:6px"><label>Card payment link for the client's email</label><input name="pl" value="${esc(setv('onetime_pay_link'))}" placeholder="https://buy.stripe.com/…">
+        <div class="hint">If set, the email the client gets when the send is done includes "To pay $… by card" with this link.</div></div>`,
+      { onSave: async m => {
+        const r1 = await sb.rpc('onetime_save_hours', { p_start: m.hs.value, p_end: m.he.value }); if (r1.error) { toast(friendlyError(r1.error), true); return false; }
+        const r2 = await sb.rpc('onetime_save_paylink', { p_url: m.pl.value.trim() }); if (r2.error) { toast(friendlyError(r2.error), true); return false; }
+        toast('Saved'); onetimePage(); } }); });
+  $('#otcids').addEventListener('click', e => { e.preventDefault();
+    modal('Caller IDs', `<p class="small" style="margin-top:0">A caller ID is a phone number calls can show instead of the number they're sent from, for example the store's own number. <b>First verify it in Twilio</b>: Phone Numbers → Manage → <a href="https://console.twilio.com/us1/develop/phone-numbers/manage/verified" target="_blank" rel="noopener">Verified Caller IDs</a> → Add. Twilio calls that number with a code. Then add it here.</p>
+      ${(cids || []).length ? `<div class="small" style="margin-bottom:10px">${cids.map(c => `<div style="display:flex;justify-content:space-between;align-items:center;padding:4px 0;border-top:1px solid var(--line)"><span>${esc(c.label)} · ${esc(fmtPhone(c.phone))}</span><button type="button" class="btn ghost sm" data-delcid="${c.id}">Remove</button></div>`).join('')}</div>` : ''}
+      <div class="grid2"><div class="field"><label>Name</label><input name="cl" placeholder="All Fresh Supermarket"></div><div class="field"><label>Phone</label><input name="cp" type="tel" placeholder="845-578-1700"></div></div>`,
+      { saveText: 'Add', onSave: async m => {
+        const ph = m.cp.value.replace(/\D/g, ''); const e164 = ph.length === 10 ? '+1' + ph : ph.length === 11 && ph[0] === '1' ? '+' + ph : '';
+        if (!m.cl.value.trim() || !e164) { toast('Type a name and a US phone number', true); return false; }
+        const r = await sb.from('onetime_caller_ids').insert({ label: m.cl.value.trim(), phone: e164 }); if (r.error) { toast(friendlyError(r.error), true); return false; }
+        toast('Added. Make sure it is verified in Twilio, or calls from it will fail.'); onetimePage(); } });
+    $$('[data-delcid]').forEach(b => b.addEventListener('click', async () => { await sb.from('onetime_caller_ids').delete().eq('id', b.dataset.delcid); toast('Removed'); onetimePage(); })); });
   const spoken = () => (f.msg.value.toLowerCase().includes(f.client.value.trim().toLowerCase()) && f.client.value.trim() ? '' : `This is a message from ${f.client.value.trim() || 'the client'}. `) + f.msg.value;
   $('#otlisten').addEventListener('click', () => {
     if (f.mode.value === 'VOICE') { const u = f.audio.value.trim(); if (!u) return toast('Add the recording first.', true); new Audio(u).play().catch(() => toast('Could not play that recording.', true)); return; }
@@ -1457,7 +1490,9 @@ async function onetimePage() {
     if (!recips.length) { toast('Add the list and press "Check the list".', true); return null; }
     const row = { from_org: f.org.value, client_name: f.client.value.trim(), client_contact: f.contact.value.trim() || null, message: f.msg.value, mode: f.mode.value,
       audio_url: f.audio.value.trim() || null, recipients: recips, recipient_count: recips.length, rate_text: +f.rt.value || 0, rate_call: +f.rc.value || 0,
-      price: f.price.value === '' ? null : +f.price.value, consent: f.consent.checked, ignore_dnd: f.nodnd.checked, callback_until: +f.cb.value ? new Date(Date.now() + f.cb.value * 864e5).toISOString() : null, updated_at: new Date().toISOString() };
+      price: f.price.value === '' ? null : +f.price.value, consent: f.consent.checked, ignore_dnd: f.nodnd.checked, callback_until: +f.cb.value ? new Date(Date.now() + f.cb.value * 864e5).toISOString() : null,
+      caller_id: f.cid.value || null, retry_no_answer: f.retry.checked, retry_after_min: +f.retry_min.value || 30,
+      send_at: f.when.value === 'later' && f.send_at.value ? new Date(f.send_at.value).toISOString() : null, updated_at: new Date().toISOString() };
     const r = editing ? await sb.from('onetime_jobs').update(row).eq('id', editing).select('id').single() : await sb.from('onetime_jobs').insert(row).select('id').single();
     if (r.error) { toast(friendlyError(r.error), true); return null; }
     editing = r.data?.id || editing; return editing;
@@ -1474,7 +1509,7 @@ async function onetimePage() {
     if (!await confirmBox('Send this one-time message?', `${esc(f.client.value)} · ${num(recips.length)} people · charge ${money(f.price.value)}</p><p class="small">${said}`, 'Send now', false)) return;
     const { error } = await sb.rpc('onetime_send', { p_job: id });
     if (error) return toast(friendlyError(error), true);
-    toast(f.nodnd.checked ? 'Sending now.' : 'Sending. Calls wait until quiet hours end.'); editing = null; recips = []; f.reset(); delete f.price.dataset.touched; $('#otsum').innerHTML = ''; calc(); drawJobs();
+    toast(f.when.value === 'later' && f.send_at.value ? 'Scheduled.' : f.nodnd.checked ? 'Sending now.' : 'Sending. Calls outside calling hours wait until they start.'); editing = null; recips = []; f.reset(); delete f.price.dataset.touched; $('#otsum').innerHTML = ''; calc(); drawJobs();
   });
   async function drawJobs() {
     const { data } = await sb.from('onetime_jobs').select('*').order('created_at', { ascending: false }).limit(50);
@@ -1483,8 +1518,8 @@ async function onetimePage() {
         <td>${esc(fmtDT(j.sent_at || j.created_at))}</td><td><b>${esc(j.client_name)}</b><div class="small muted">${esc(j.client_contact || '')}</div></td>
         <td class="small">${esc((orgs || []).find(o => o.id === j.from_org)?.name || '')}</td><td>${num(j.recipient_count)}</td>
         <td>${{ TEXT: 'Text', CALL: 'Call', BOTH: 'Text + call', VOICE: 'Recording' }[j.mode]}</td><td>${j.price != null ? money(j.price) : '—'}</td>
-        <td><input type="checkbox" data-paid ${j.paid ? 'checked' : ''} title="Mark paid"></td><td>${pill(j.status)}${j.callback_until && new Date(j.callback_until) > new Date() ? `<div class="small" style="margin-top:4px">🔁 Call-back on until ${esc((new Date(j.callback_until) - new Date()) > 200 * 864e5 ? 'you stop it' : fmtDT(j.callback_until))}</div>` : ''}</td>
-        <td style="white-space:nowrap"><button type="button" class="btn ghost sm" data-view>👁 View</button> ${j.history_id ? '<button type="button" class="btn sm" data-rep>📊 Report</button> <button type="button" class="btn ghost sm" data-resp title="Call-backs, texts back and people who asked to stop">📥 Responses</button> ' : ''}${['SENDING', 'SENT'].includes(j.status) ? `<button type="button" class="btn ghost sm" data-cb title="What people on this list hear when they call back">🔁 Call-back</button> ` : ''}${j.status === 'QUEUED' && j.mode !== 'TEXT' && !j.ignore_dnd ? '<button type="button" class="btn gold sm" data-now title="It is waiting for quiet hours to end">📞 Call now</button> ' : ''}${j.status === 'DRAFT' ? '<button type="button" class="btn secondary sm" data-open>Open</button> <button type="button" class="btn ghost sm" data-del>🗑</button> ' : ''}<button type="button" class="btn ghost sm" data-bill>📋 Bill</button></td></tr>`).join('')}</tbody></table></div>`
+        <td><input type="checkbox" data-paid ${j.paid ? 'checked' : ''} title="Mark paid"></td><td>${pill(j.status)}${j.status === 'QUEUED' && j.send_at && new Date(j.send_at) > new Date() ? `<div class="small" style="margin-top:4px">🕒 ${esc(fmtDT(j.send_at))}</div>` : ''}${j.retry_no_answer ? '<div class="small muted">↻ calls again if no answer</div>' : ''}${j.caller_id ? `<div class="small muted">Caller ID ${esc(fmtPhone(j.caller_id))}</div>` : ''}${j.callback_until && new Date(j.callback_until) > new Date() ? `<div class="small" style="margin-top:4px">🔁 Call-back on until ${esc((new Date(j.callback_until) - new Date()) > 200 * 864e5 ? 'you stop it' : fmtDT(j.callback_until))}</div>` : ''}</td>
+        <td style="white-space:nowrap"><button type="button" class="btn ghost sm" data-view>👁 View</button> ${j.history_id ? '<button type="button" class="btn sm" data-rep>📊 Report</button> <button type="button" class="btn ghost sm" data-resp title="Call-backs, texts back and people who asked to stop">📥 Responses</button> ' : ''}${['SENDING', 'SENT'].includes(j.status) ? `<button type="button" class="btn ghost sm" data-cb title="What people on this list hear when they call back">🔁 Call-back</button> ` : ''}${j.status === 'QUEUED' ? '<button type="button" class="btn ghost sm" data-cancel>✕ Cancel</button> ' : ''}${j.status === 'QUEUED' && ((j.send_at && new Date(j.send_at) > new Date()) || (j.mode !== 'TEXT' && !j.ignore_dnd)) ? '<button type="button" class="btn gold sm" data-now title="It is waiting for the calling hours or the time you picked">📞 Send now</button> ' : ''}${j.status === 'DRAFT' ? '<button type="button" class="btn secondary sm" data-open>Open</button> <button type="button" class="btn ghost sm" data-del>🗑</button> ' : ''}<button type="button" class="btn ghost sm" data-bill>📋 Bill</button></td></tr>`).join('')}</tbody></table></div>`
       : '<div class="empty">No one-time sends yet.</div>';
   }
   $('#otjobs').addEventListener('click', async e => {
@@ -1536,8 +1571,12 @@ async function onetimePage() {
           check2(await sb.rpc('onetime_set_callback', { p_job: j.id, p_until: d ? new Date(Date.now() + d * 864e5).toISOString() : null }), d ? 'Call-back message on' : 'Call-back message stopped'); drawJobs(); } });
       return;
     }
+    if (e.target.closest('[data-cancel]')) {
+      if (!(await confirmBox('Cancel this send?', 'Nothing has gone out yet. It goes back to a draft you can change or delete.', 'Cancel it'))) return;
+      check2(await sb.from('onetime_jobs').update({ status: 'DRAFT', updated_at: new Date().toISOString() }).eq('id', j.id).eq('status', 'QUEUED'), 'Cancelled'); drawJobs(); return;
+    }
     if (e.target.closest('[data-now]')) {
-      if (!(await confirmBox('Call now?', 'It is quiet hours. This calls everyone on the list right away.', 'Call now'))) return;
+      if (!(await confirmBox('Call now?', 'This calls everyone on the list right away, even outside calling hours or before the time you picked.', 'Call now'))) return;
       check2(await sb.rpc('onetime_call_now', { p_job: j.id }), 'Calling now'); setTimeout(drawJobs, 2000); return;
     }
     if (e.target.closest('[data-del]')) { check2(await sb.from('onetime_jobs').delete().eq('id', j.id), 'Deleted'); drawJobs(); }
@@ -1551,7 +1590,7 @@ async function onetimePage() {
     }
     if (e.target.closest('[data-open]')) {
       editing = j.id; recips = j.recipients || []; f.client.value = j.client_name; f.contact.value = j.client_contact || ''; f.org.value = j.from_org; f.mode.value = j.mode;
-      f.msg.value = j.message; f.audio.value = j.audio_url || ''; f.rt.value = j.rate_text; f.rc.value = j.rate_call; f.price.value = j.price ?? ''; f.price.dataset.touched = '1'; f.consent.checked = j.consent; f.nodnd.checked = !!j.ignore_dnd; f.cb.value = j.callback_until ? '7' : '0';
+      f.msg.value = j.message; f.audio.value = j.audio_url || ''; f.rt.value = j.rate_text; f.rc.value = j.rate_call; f.price.value = j.price ?? ''; f.price.dataset.touched = '1'; f.consent.checked = j.consent; f.nodnd.checked = !!j.ignore_dnd; f.cb.value = j.callback_until ? '7' : '0'; f.cid.value = j.caller_id || ''; f.retry.checked = !!j.retry_no_answer; f.retry_min.value = String(j.retry_after_min || 30);
       f.list.value = recips.map(r => [r.phone, r.name].filter(Boolean).join(', ')).join('\n'); $('#otsum').innerHTML = `<b>${num(recips.length)}</b> numbers ready`; syncMode(); window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   });
