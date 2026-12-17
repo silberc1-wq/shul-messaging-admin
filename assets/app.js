@@ -1392,6 +1392,7 @@ async function onetimePage() {
       </div>
       <div class="card" style="padding:12px 14px;background:#fbfaf6;margin-bottom:12px"><div id="otcalc" class="small">Check the list to see the total.</div>
         <div class="field" style="margin:8px 0 0"><label>Charge the client ($)</label><input name="price" type="number" step="0.01" min="0" style="max-width:180px"> <span class="small muted">Filled in from the prices above; change it if you like.</span></div></div>
+      <label style="display:flex;gap:8px;align-items:flex-start;margin-bottom:10px"><input type="checkbox" name="nodnd" style="margin-top:3px"> <span>Call now, even during quiet hours. <span class="muted small">(Otherwise calls wait until quiet hours end for the number it's sent from.)</span></span></label>
       <label style="display:flex;gap:8px;align-items:flex-start;margin-bottom:14px"><input type="checkbox" name="consent" style="margin-top:3px"> <span>The client confirms the people on this list agreed to get messages from them. <span class="muted small">(Required by phone carriers and calling rules.)</span></span></label>
       <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap"><button type="button" class="btn secondary" id="otsave">💾 Save</button><button type="submit" class="btn gold">Send now</button></div>
     </form>
@@ -1433,7 +1434,7 @@ async function onetimePage() {
     if (!recips.length) { toast('Add the list and press "Check the list".', true); return null; }
     const row = { from_org: f.org.value, client_name: f.client.value.trim(), client_contact: f.contact.value.trim() || null, message: f.msg.value, mode: f.mode.value,
       audio_url: f.audio.value.trim() || null, recipients: recips, recipient_count: recips.length, rate_text: +f.rt.value || 0, rate_call: +f.rc.value || 0,
-      price: f.price.value === '' ? null : +f.price.value, consent: f.consent.checked, updated_at: new Date().toISOString() };
+      price: f.price.value === '' ? null : +f.price.value, consent: f.consent.checked, ignore_dnd: f.nodnd.checked, updated_at: new Date().toISOString() };
     const r = editing ? await sb.from('onetime_jobs').update(row).eq('id', editing).select('id').single() : await sb.from('onetime_jobs').insert(row).select('id').single();
     if (r.error) { toast(friendlyError(r.error), true); return null; }
     editing = r.data?.id || editing; return editing;
@@ -1446,7 +1447,7 @@ async function onetimePage() {
     if (!await confirmBox('Send this one-time message?', `${esc(f.client.value)} · ${num(recips.length)} people · charge ${money(f.price.value)}`, 'Send now', false)) return;
     const { error } = await sb.rpc('onetime_send', { p_job: id });
     if (error) return toast(friendlyError(error), true);
-    toast('Sending. Calls wait until quiet hours end.'); editing = null; recips = []; f.reset(); delete f.price.dataset.touched; $('#otsum').innerHTML = ''; calc(); drawJobs();
+    toast(f.nodnd.checked ? 'Sending now.' : 'Sending. Calls wait until quiet hours end.'); editing = null; recips = []; f.reset(); delete f.price.dataset.touched; $('#otsum').innerHTML = ''; calc(); drawJobs();
   });
   async function drawJobs() {
     const { data } = await sb.from('onetime_jobs').select('*').order('created_at', { ascending: false }).limit(50);
@@ -1456,7 +1457,7 @@ async function onetimePage() {
         <td class="small">${esc((orgs || []).find(o => o.id === j.from_org)?.name || '')}</td><td>${num(j.recipient_count)}</td>
         <td>${{ TEXT: 'Text', CALL: 'Call', BOTH: 'Text + call', VOICE: 'Recording' }[j.mode]}</td><td>${j.price != null ? money(j.price) : '—'}</td>
         <td><input type="checkbox" data-paid ${j.paid ? 'checked' : ''} title="Mark paid"></td><td>${pill(j.status)}</td>
-        <td style="white-space:nowrap">${j.history_id ? '<button type="button" class="btn sm" data-rep>📊 Report</button> ' : ''}${j.status === 'DRAFT' ? '<button type="button" class="btn secondary sm" data-open>Open</button> <button type="button" class="btn ghost sm" data-del>🗑</button> ' : ''}<button type="button" class="btn ghost sm" data-bill>📋 Bill</button></td></tr>`).join('')}</tbody></table></div>`
+        <td style="white-space:nowrap">${j.history_id ? '<button type="button" class="btn sm" data-rep>📊 Report</button> ' : ''}${j.status === 'QUEUED' && j.mode !== 'TEXT' && !j.ignore_dnd ? '<button type="button" class="btn gold sm" data-now title="It is waiting for quiet hours to end">📞 Call now</button> ' : ''}${j.status === 'DRAFT' ? '<button type="button" class="btn secondary sm" data-open>Open</button> <button type="button" class="btn ghost sm" data-del>🗑</button> ' : ''}<button type="button" class="btn ghost sm" data-bill>📋 Bill</button></td></tr>`).join('')}</tbody></table></div>`
       : '<div class="empty">No one-time sends yet.</div>';
   }
   $('#otjobs').addEventListener('click', async e => {
@@ -1464,6 +1465,10 @@ async function onetimePage() {
     const { data: j } = await sb.from('onetime_jobs').select('*').eq('id', tr.dataset.id).single(); if (!j) return;
     if (e.target.closest('[data-paid]')) { check2(await sb.from('onetime_jobs').update({ paid: e.target.checked, updated_at: new Date().toISOString() }).eq('id', j.id), e.target.checked ? 'Marked paid' : 'Marked unpaid'); }
     if (e.target.closest('[data-rep]')) { const { data: h } = await sb.from('message_history').select('*').eq('id', j.history_id).single(); const { data: s2 } = await sb.rpc('delivery_summary', { p_org: h.org_id, p_ids: [h.id] }); h._rep = (s2 || [])[0]; deliveryReport(h); }
+    if (e.target.closest('[data-now]')) {
+      if (!(await confirmBox('Call now?', 'It is quiet hours. This calls everyone on the list right away.', 'Call now'))) return;
+      check2(await sb.rpc('onetime_call_now', { p_job: j.id }), 'Calling now'); setTimeout(drawJobs, 2000); return;
+    }
     if (e.target.closest('[data-del]')) { check2(await sb.from('onetime_jobs').delete().eq('id', j.id), 'Deleted'); drawJobs(); }
     if (e.target.closest('[data-bill]')) {
       const seg = Math.max(1, segInfo(`${j.client_name} via CommunityConnect:\n${j.message}\nReply STOP to opt out.`).segments);
@@ -1475,7 +1480,7 @@ async function onetimePage() {
     }
     if (e.target.closest('[data-open]')) {
       editing = j.id; recips = j.recipients || []; f.client.value = j.client_name; f.contact.value = j.client_contact || ''; f.org.value = j.from_org; f.mode.value = j.mode;
-      f.msg.value = j.message; f.audio.value = j.audio_url || ''; f.rt.value = j.rate_text; f.rc.value = j.rate_call; f.price.value = j.price ?? ''; f.price.dataset.touched = '1'; f.consent.checked = j.consent;
+      f.msg.value = j.message; f.audio.value = j.audio_url || ''; f.rt.value = j.rate_text; f.rc.value = j.rate_call; f.price.value = j.price ?? ''; f.price.dataset.touched = '1'; f.consent.checked = j.consent; f.nodnd.checked = !!j.ignore_dnd;
       f.list.value = recips.map(r => [r.phone, r.name].filter(Boolean).join(', ')).join('\n'); $('#otsum').innerHTML = `<b>${num(recips.length)}</b> numbers ready`; syncMode(); window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   });
