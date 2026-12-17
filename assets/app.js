@@ -1504,7 +1504,7 @@ async function onetimePage() {
     const u = new SpeechSynthesisUtterance(spoken() + ' To hear this message again, press 1.');
     const v = pickVoice(); if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'en-US';
     u.rate = 0.95; u.onend = stopListen; u.onerror = stopListen;
-    speechSynthesis.speak(u); lbtn.textContent = '■ Stop';
+    speechSynthesis.speak(u); lbtn.textContent = '■ Stop'; toast(`Playing in this computer's voice: ${v ? v.name : 'the default voice'}`);
   });
   f.voice.addEventListener('change', () => { if (lbtn.textContent.includes('Stop')) stopListen(); });
   $('#otcallme').addEventListener('click', () => {
